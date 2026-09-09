@@ -110243,3 +110243,513 @@ SUBJECT OF ANALYSIS  → THE_CURRENT_NOTE ONLY
 2026-08-14 04:26:57,056 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
 2026-08-14 04:26:57,056 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
 2026-08-14 04:26:57,059 [INFO] uvicorn.error: Application startup complete.
+2026-08-27 17:12:50,736 [INFO] uvicorn.error: Will watch for changes in these directories: ['/run/media/harbinger/nixfiles/projects/Cerebrum-Daemon/src']
+2026-08-27 17:12:50,747 [INFO] uvicorn.error: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+2026-08-27 17:12:50,748 [INFO] uvicorn.error: Started reloader process [20242] using WatchFiles
+2026-08-27 17:12:54,007 [INFO] uvicorn.error: Started server process [20261]
+2026-08-27 17:12:54,009 [INFO] uvicorn.error: Waiting for application startup.
+2026-08-27 17:12:54,220 [INFO] cerebrum: [QUEUE] worker started
+2026-08-27 17:12:54,220 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
+2026-08-27 17:12:54,221 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
+2026-08-27 17:12:54,226 [INFO] uvicorn.error: Application startup complete.
+2026-08-27 18:03:17,439 [INFO] uvicorn.error: Shutting down
+2026-08-27 18:03:17,540 [INFO] uvicorn.error: Waiting for application shutdown.
+2026-08-27 18:03:17,541 [INFO] uvicorn.error: Application shutdown complete.
+2026-08-27 18:03:17,541 [INFO] uvicorn.error: Finished server process [20261]
+2026-08-27 18:03:17,551 [INFO] uvicorn.error: Stopping reloader process [20242]
+2026-08-27 18:03:29,957 [INFO] uvicorn.error: Will watch for changes in these directories: ['/run/media/harbinger/nixfiles/projects/Cerebrum-Daemon/src']
+2026-08-27 18:03:29,958 [INFO] uvicorn.error: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+2026-08-27 18:03:29,958 [INFO] uvicorn.error: Started reloader process [33928] using WatchFiles
+2026-08-27 18:03:32,494 [INFO] uvicorn.error: Started server process [33942]
+2026-08-27 18:03:32,495 [INFO] uvicorn.error: Waiting for application startup.
+2026-08-27 18:03:32,567 [INFO] cerebrum: [QUEUE] worker started
+2026-08-27 18:03:32,568 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
+2026-08-27 18:03:32,568 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
+2026-08-27 18:03:32,570 [INFO] uvicorn.error: Application startup complete.
+2026-08-27 20:13:45,972 [INFO] uvicorn.error: Shutting down
+2026-08-27 20:13:46,073 [INFO] uvicorn.error: Waiting for application shutdown.
+2026-08-27 20:13:46,074 [INFO] uvicorn.error: Application shutdown complete.
+2026-08-27 20:13:46,074 [INFO] uvicorn.error: Finished server process [33942]
+2026-08-27 20:13:46,087 [INFO] uvicorn.error: Stopping reloader process [33928]
+2026-09-08 21:24:04,316 [INFO] cerebrum: [QUEUE] worker started
+2026-09-08 21:24:04,323 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
+2026-09-08 21:24:04,323 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
+2026-09-09 10:54:03,907 [INFO] uvicorn.error: Will watch for changes in these directories: ['/run/media/harbinger/nixfiles/projects/Cerebrum-Daemon/src']
+2026-09-09 10:54:03,934 [INFO] uvicorn.error: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+2026-09-09 10:54:03,935 [INFO] uvicorn.error: Started reloader process [5475] using WatchFiles
+2026-09-09 10:54:07,292 [INFO] uvicorn.error: Started server process [5526]
+2026-09-09 10:54:07,293 [INFO] uvicorn.error: Waiting for application startup.
+2026-09-09 10:54:07,426 [INFO] cerebrum: [QUEUE] worker started
+2026-09-09 10:54:07,427 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
+2026-09-09 10:54:07,427 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
+2026-09-09 10:54:07,429 [INFO] uvicorn.error: Application startup complete.
+2026-09-09 10:54:28,222 [INFO] uvicorn.error: Shutting down
+2026-09-09 10:54:28,323 [INFO] uvicorn.error: Waiting for application shutdown.
+2026-09-09 10:54:28,324 [INFO] uvicorn.error: Application shutdown complete.
+2026-09-09 10:54:28,324 [INFO] uvicorn.error: Finished server process [5526]
+2026-09-09 10:54:28,333 [INFO] uvicorn.error: Stopping reloader process [5475]
+2026-09-09 10:54:43,810 [INFO] uvicorn.error: Will watch for changes in these directories: ['/run/media/harbinger/nixfiles/projects/Cerebrum-Daemon/src']
+2026-09-09 10:54:43,811 [INFO] uvicorn.error: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+2026-09-09 10:54:43,812 [INFO] uvicorn.error: Started reloader process [5786] using WatchFiles
+2026-09-09 10:54:46,104 [INFO] uvicorn.error: Started server process [5799]
+2026-09-09 10:54:46,104 [INFO] uvicorn.error: Waiting for application startup.
+2026-09-09 10:54:46,203 [INFO] cerebrum: [QUEUE] worker started
+2026-09-09 10:54:46,204 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
+2026-09-09 10:54:46,204 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
+2026-09-09 10:54:46,207 [INFO] uvicorn.error: Application startup complete.
+2026-09-09 12:11:37,865 [INFO] root: Note: 01KY5JC2NZ1WR0M20JDFN063T7 block-chunked (5 chunks across 1 page(s)) + registered
+2026-09-09 12:11:37,891 [INFO] api.routes_learning_center: [CHUNK TASK] Note 01KY5JC2NZ1WR0M20JDFN063T7 → 5 chunks registered
+2026-09-09 12:11:37,892 [INFO] cerebrum_core.learning_center_inator: Starting active analysis (chunk) for note 01KY5JC2NZ1WR0M20JDFN063T7 v2.0299999999999994
+2026-09-09 12:11:37,912 [INFO] root: [INIT] ChunkAnalyserInator — note_id=01KY5JC2NZ1WR0M20JDFN063T7 bubble_id=89320dbd4e0a792bc1676fde2d5bccfc registry_chunks=5
+2026-09-09 12:11:37,912 [INFO] root: [STREAM] Resolved markdown artifact path: /home/harbinger/.local/share/cerebrum/study_bubbles/89320dbd4e0a792bc1676fde2d5bccfc/.derived/chunked_notes/01KY5JC2NZ1WR0M20JDFN063T7.md
+2026-09-09 12:11:37,912 [WARNING] common.archive_inator: No note file: 01KY5JC2NZ1WR0M20JDFN063T7.json found for bubble: 89320dbd4e0a792bc1676fde2d5bccfc
+2026-09-09 12:11:37,913 [INFO] root: [ARCHIVE] archive_browser_inator returned 1 entries for bubble 89320dbd4e0a792bc1676fde2d5bccfc
+2026-09-09 12:11:37,913 [INFO] root: [ARCHIVE] note_id=01KY5JC2NZ1WR0M20JDFN063T7 found in existing archive
+2026-09-09 12:11:37,913 [INFO] root: [ARCHIVE] Historical context loaded — 1 entries, 2465 chars
+2026-09-09 12:11:37,913 [INFO] root: [STREAM] ── Chunk 0 ──────────────────────────────────
+2026-09-09 12:11:37,913 [INFO] root: [STREAM] bytes=314:589 fingerprint=0db05e09b3f4…
+2026-09-09 12:11:37,914 [INFO] common.cache_inator: Cache MISS — chunk_0.json is stale
+2026-09-09 12:11:37,914 [INFO] root: [CACHE] miss — no valid cache for note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:11:37,914 [INFO] root: [STREAM] Chunk 0: fingerprint unchanged but no cache — re-analysing
+2026-09-09 12:11:37,915 [INFO] root: [FETCH] chunk_index=0 bytes=314:589 chars=275
+2026-09-09 12:11:37,915 [INFO] root: [FETCH] Chunk 0: 275 chars fetched
+2026-09-09 12:11:37,915 [INFO] root: [FETCH] Chunk 0 content preview:
+# Primitive Data Types
+
+Primitive data types the most fundamental or basic data types that are shiped with a language, these would be char, int, boolean they are directly referenced in memory, i.e the memory address would point to the value stored by the primitive data type.
+2026-09-09 12:11:37,915 [INFO] root: [TRANSLATE] Chunk 0: translating to KB query…
+2026-09-09 12:11:37,915 [INFO] root: [TRANSLATE] available_stores: {'domains': ['biology', 'mathematics'], 'subjects': ['algebra', 'genetics'], 'topics': [], 'subtopics': []}
+2026-09-09 12:11:37,915 [INFO] root: [TRANSLATE] Chunk 0 prompt preview:
+
+You are a note to query translator for a retrieval-augmented generation system.
+
+User note: # Primitive Data Types
+
+Primitive data types the most fundamental or basic data types that are shiped with a language, these would be char, int, boolean they are directly referenced in memory, i.e the memory
+2026-09-09 12:12:34,232 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/generate "HTTP/1.1 200 OK"
+2026-09-09 12:12:43,126 [INFO] root: [TRANSLATE] Chunk 0 raw LLM output:
+```json
+{
+  "rewritten": "Primitive data types, such as char, int, and boolean, are the most fundamental data types shipped with a language and are directly referenced in memory.",
+  "subqueries": [
+    {
+      "text": "What are primitive data types?",
+      "domain": "mathematics",
+      "subject": "algebra"
+    },
+    {
+      "text": "What are examples of primitive data types like char, int, and boolean?",
+      "domain": "mathematics",
+      "subject": "algebra"
+    },
+    {
+      "text": "How are primitive data types referenced in memory?",
+      "domain": "mathematics",
+      "subject": "algebra"
+    }
+  ],
+  "domain": [
+    "mathematics"
+  ],
+  "subject": [
+    "algebra"
+  ]
+}
+```
+2026-09-09 12:12:43,126 [INFO] root: [TRANSLATE] Chunk 0 parsed keys: ['rewritten', 'subqueries', 'domain', 'subject']
+2026-09-09 12:12:43,127 [INFO] root: [TRANSLATE] Chunk 0 rewritten: Primitive data types, such as char, int, and boolean, are the most fundamental data types shipped with a language and ar
+2026-09-09 12:12:43,127 [INFO] root: [TRANSLATE] Chunk 0 subqueries: [{'text': 'What are primitive data types?', 'domain': 'mathematics', 'subject': 'algebra'}, {'text': 'What are examples of primitive data types like char, int, and boolean?', 'domain': 'mathematics', 'subject': 'algebra'}, {'text': 'How are primitive data types referenced in memory?', 'domain': 'mathematics', 'subject': 'algebra'}]
+2026-09-09 12:12:43,127 [INFO] root: [TRANSLATE] Chunk 0: rewritten=Primitive data types, such as char, int, and boolean, are the most fundamental data types shipped with a language and ar
+2026-09-09 12:12:43,127 [INFO] root: [TRANSLATE] Chunk 0: subqueries=["text='What are primitive data types?' domain='mathematics' subject='algebra'", "text='What are examples of primitive data types like char, int, and boolean?' domain='mathematics' subject='algebra'", "text='How are primitive data types referenced in memory?' domain='mathematics' subject='algebra'"]
+2026-09-09 12:12:43,127 [INFO] root: [ROUTES] Chunk 0: building routes…
+2026-09-09 12:12:43,131 [INFO] root: [ROUTES] valid_paths: {('biology', 'algebra'), ('mathematics', 'genetics')}
+2026-09-09 12:12:43,131 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:12:43,131 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:12:43,131 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:12:43,131 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:12:43,131 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:12:43,131 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:12:43,131 [INFO] root: [ROUTES] total constructed: 0
+2026-09-09 12:12:43,131 [INFO] root: [ROUTES] Chunk 0: 0 routes — []
+2026-09-09 12:12:47,299 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:12:47,536 [WARNING] root: [ROUTES] Chunk 0: no valid KB routes — checking retrieval cache as fallback…
+2026-09-09 12:12:47,766 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:12:47,767 [WARNING] root: [RETRIEVE] Chunk 0: no routes and no retrieval cache — context will be empty
+2026-09-09 12:12:47,767 [WARNING] root: [ROUTES] Chunk 0: no valid KB routes — skipping retrieval
+2026-09-09 12:12:47,767 [INFO] root: [CONTEXT] final context: 0 chars
+2026-09-09 12:12:47,767 [INFO] root: [CONTEXT] Chunk 0: 0 chars built
+2026-09-09 12:12:47,767 [INFO] root: [CONTEXT] Chunk 0 context preview:
+
+2026-09-09 12:12:47,767 [INFO] root: [PROMPT] Chunk 0: filled prompt (10401 chars) preview:
+
+You are an expert learning diagnostics engine and pedagogical tutor.
+
+══════════════════════════════════════════════════════
+ROLES — READ BEFORE ANYTHING ELSE
+══════════════════════════════════════════════════════
+SUBJECT OF ANALYSIS  → THE_CURRENT_NOTE ONLY
+  - Every chunk_excerpt and student_claim for non-missing_concept findings
+    MUST be a direct quote or close paraphrase of text in THE_CUR
+2026-09-09 12:12:47,783 [INFO] root: [DEBUG] prompt cache written → /home/harbinger/.cache/cerebrum/bubble_cache/89320dbd4e0a792bc1676fde2d5bccfc/debug/prompts/01KY5JC2NZ1WR0M20JDFN063T7/01KY5JC2NZ1WR0M20JDFN063T7_chunk_0.json
+2026-09-09 12:12:47,783 [INFO] root: [LLM] Chunk 0: invoking _ollama_local_call…
+2026-09-09 12:13:30,686 [INFO] root: [OLLAMA] response keys: ['model', 'created_at', 'response', 'done', 'done_reason', 'context', 'total_duration', 'load_duration', 'prompt_eval_count', 'prompt_eval_duration', 'eval_count', 'eval_duration']
+2026-09-09 12:13:30,686 [INFO] root: [OLLAMA] response received — 2133 chars
+2026-09-09 12:13:30,687 [INFO] root: [LLM] Chunk 0: raw response (2133 chars) preview:
+{"chunk_diagnostics": [
+  {
+    "findings": [
+      {
+        "finding_index": 0,
+        "type": "weak_point",
+        "severity": "low",
+        "confidence": 1.0,
+        "context_coverage": true,
+        "student_claim": "Primitive data types the most fundamental or basic data types that are shiped with a language, these would be char, int, boolean they are directly referenced in memory, i.e t
+2026-09-09 12:13:30,813 [INFO] common.cache_inator: Cached analysis chunk 0 for note 01KY5JC2NZ1WR0M20JDFN063T7 v2.0299999999999994
+2026-09-09 12:13:30,813 [INFO] root: [CACHE] stored chunk 0 → cache_file
+2026-09-09 12:13:30,813 [INFO] root: [STREAM] Chunk 0: analysis complete — diagnostics=1 mastery=novice
+2026-09-09 12:13:30,813 [INFO] root: [RESET] clearing retrieved_docs, constructed_query, translation_results
+2026-09-09 12:13:30,813 [INFO] cerebrum_core.learning_center_inator: Chunk 0 — analysed
+2026-09-09 12:13:30,814 [INFO] root: [STREAM] ── Chunk 2 ──────────────────────────────────
+2026-09-09 12:13:30,814 [INFO] root: [STREAM] bytes=1363:1470 fingerprint=64f9a1a9e03e…
+2026-09-09 12:13:30,814 [INFO] common.cache_inator: Cache MISS — chunk_2.json is stale
+2026-09-09 12:13:30,815 [INFO] root: [CACHE] miss — no valid cache for note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:13:30,815 [INFO] root: [STREAM] Chunk 2: fingerprint unchanged but no cache — re-analysing
+2026-09-09 12:13:30,815 [INFO] root: [FETCH] chunk_index=2 bytes=1363:1470 chars=107
+2026-09-09 12:13:30,815 [INFO] root: [FETCH] Chunk 2: 107 chars fetched
+2026-09-09 12:13:30,815 [INFO] root: [FETCH] Chunk 2 content preview:
+# Abstract Data Types
+
+Abstract data types are principles of use that can be applied to any primitve types.
+2026-09-09 12:13:30,815 [INFO] root: [TRANSLATE] Chunk 2: translating to KB query…
+2026-09-09 12:13:30,816 [INFO] root: [TRANSLATE] available_stores: {'domains': ['biology', 'mathematics'], 'subjects': ['algebra', 'genetics'], 'topics': [], 'subtopics': []}
+2026-09-09 12:13:30,816 [INFO] root: [TRANSLATE] Chunk 2 prompt preview:
+
+You are a note to query translator for a retrieval-augmented generation system.
+
+User note: # Abstract Data Types
+
+Abstract data types are principles of use that can be applied to any primitve types.
+
+### Tasks
+1. Identify the knowledge domains the note is associated with
+1. Rewrite the note as a p
+2026-09-09 12:14:04,474 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/generate "HTTP/1.1 200 OK"
+2026-09-09 12:14:09,086 [INFO] root: [TRANSLATE] Chunk 2 raw LLM output:
+```json
+{
+  "rewritten": "Abstract data types are principles of use applicable to primitive types.",
+  "subqueries": [
+    {
+      "text": "principles of use applied to primitive types",
+      "domain": "mathematics",
+      "subject": "algebra"
+    }
+  ],
+  "domain": [
+    "mathematics"
+  ],
+  "subject": [
+    "algebra"
+  ]
+}
+```
+2026-09-09 12:14:09,086 [INFO] root: [TRANSLATE] Chunk 2 parsed keys: ['rewritten', 'subqueries', 'domain', 'subject']
+2026-09-09 12:14:09,086 [INFO] root: [TRANSLATE] Chunk 2 rewritten: Abstract data types are principles of use applicable to primitive types.
+2026-09-09 12:14:09,086 [INFO] root: [TRANSLATE] Chunk 2 subqueries: [{'text': 'principles of use applied to primitive types', 'domain': 'mathematics', 'subject': 'algebra'}]
+2026-09-09 12:14:09,087 [INFO] root: [TRANSLATE] Chunk 2: rewritten=Abstract data types are principles of use applicable to primitive types.
+2026-09-09 12:14:09,087 [INFO] root: [TRANSLATE] Chunk 2: subqueries=["text='principles of use applied to primitive types' domain='mathematics' subject='algebra'"]
+2026-09-09 12:14:09,087 [INFO] root: [ROUTES] Chunk 2: building routes…
+2026-09-09 12:14:09,087 [INFO] root: [ROUTES] valid_paths: {('biology', 'algebra'), ('mathematics', 'genetics')}
+2026-09-09 12:14:09,087 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:14:09,087 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:14:09,087 [INFO] root: [ROUTES] total constructed: 0
+2026-09-09 12:14:09,088 [INFO] root: [ROUTES] Chunk 2: 0 routes — []
+2026-09-09 12:14:11,538 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:14:11,539 [WARNING] root: [ROUTES] Chunk 2: no valid KB routes — checking retrieval cache as fallback…
+2026-09-09 12:14:11,775 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:14:11,776 [WARNING] root: [RETRIEVE] Chunk 2: no routes and no retrieval cache — context will be empty
+2026-09-09 12:14:11,776 [WARNING] root: [ROUTES] Chunk 2: no valid KB routes — skipping retrieval
+2026-09-09 12:14:11,776 [INFO] root: [CONTEXT] final context: 0 chars
+2026-09-09 12:14:11,776 [INFO] root: [CONTEXT] Chunk 2: 0 chars built
+2026-09-09 12:14:11,776 [INFO] root: [CONTEXT] Chunk 2 context preview:
+
+2026-09-09 12:14:11,776 [INFO] root: [PROMPT] Chunk 2: filled prompt (10233 chars) preview:
+
+You are an expert learning diagnostics engine and pedagogical tutor.
+
+══════════════════════════════════════════════════════
+ROLES — READ BEFORE ANYTHING ELSE
+══════════════════════════════════════════════════════
+SUBJECT OF ANALYSIS  → THE_CURRENT_NOTE ONLY
+  - Every chunk_excerpt and student_claim for non-missing_concept findings
+    MUST be a direct quote or close paraphrase of text in THE_CUR
+2026-09-09 12:14:11,788 [INFO] root: [DEBUG] prompt cache written → /home/harbinger/.cache/cerebrum/bubble_cache/89320dbd4e0a792bc1676fde2d5bccfc/debug/prompts/01KY5JC2NZ1WR0M20JDFN063T7/01KY5JC2NZ1WR0M20JDFN063T7_chunk_2.json
+2026-09-09 12:14:11,788 [INFO] root: [LLM] Chunk 2: invoking _ollama_local_call…
+2026-09-09 12:14:49,738 [INFO] root: [OLLAMA] response keys: ['model', 'created_at', 'response', 'done', 'done_reason', 'context', 'total_duration', 'load_duration', 'prompt_eval_count', 'prompt_eval_duration', 'eval_count', 'eval_duration']
+2026-09-09 12:14:49,739 [INFO] root: [OLLAMA] response received — 1534 chars
+2026-09-09 12:14:49,739 [INFO] root: [LLM] Chunk 2: raw response (1534 chars) preview:
+{"chunk_diagnostics": [
+  {
+    "findings": [
+      {
+        "finding_index": 0,
+        "type": "weak_point",
+        "severity": "low",
+        "confidence": 1.0,
+        "context_coverage": false,
+        "student_claim": "Abstract data types are principles of use that can be applied to any primitve types.",
+        "correct_understanding": "Abstract data types are principles of use that can b
+2026-09-09 12:14:49,776 [INFO] common.cache_inator: Cached analysis chunk 2 for note 01KY5JC2NZ1WR0M20JDFN063T7 v2.0299999999999994
+2026-09-09 12:14:49,777 [INFO] root: [CACHE] stored chunk 2 → cache_file
+2026-09-09 12:14:49,777 [INFO] root: [STREAM] Chunk 2: analysis complete — diagnostics=1 mastery=novice
+2026-09-09 12:14:49,777 [INFO] root: [RESET] clearing retrieved_docs, constructed_query, translation_results
+2026-09-09 12:14:49,777 [INFO] cerebrum_core.learning_center_inator: Chunk 2 — analysed
+2026-09-09 12:14:49,777 [INFO] root: [STREAM] ── Chunk 4 ──────────────────────────────────
+2026-09-09 12:14:49,777 [INFO] root: [STREAM] bytes=3129:3178 fingerprint=d7390a311907…
+2026-09-09 12:14:49,779 [INFO] common.cache_inator: Cache MISS — chunk_3.json is stale
+2026-09-09 12:14:49,779 [INFO] root: [CACHE] miss — no valid cache for note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:14:49,779 [INFO] root: [STREAM] Chunk 4: fingerprint unchanged but no cache — re-analysing
+2026-09-09 12:14:49,779 [INFO] root: [FETCH] chunk_index=4 bytes=3129:3178 chars=49
+2026-09-09 12:14:49,779 [INFO] root: [FETCH] Chunk 4: 49 chars fetched
+2026-09-09 12:14:49,779 [INFO] root: [FETCH] Chunk 4 content preview:
+hello darkness my old friend I come to you again?
+2026-09-09 12:14:49,779 [INFO] root: [TRANSLATE] Chunk 4: translating to KB query…
+2026-09-09 12:14:49,780 [INFO] root: [TRANSLATE] available_stores: {'domains': ['biology', 'mathematics'], 'subjects': ['algebra', 'genetics'], 'topics': [], 'subtopics': []}
+2026-09-09 12:14:49,780 [INFO] root: [TRANSLATE] Chunk 4 prompt preview:
+
+You are a note to query translator for a retrieval-augmented generation system.
+
+User note: hello darkness my old friend I come to you again?
+
+### Tasks
+1. Identify the knowledge domains the note is associated with
+1. Rewrite the note as a precise, fact-seeking statement.
+2. If the query contains m
+2026-09-09 12:15:44,640 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/generate "HTTP/1.1 200 OK"
+2026-09-09 12:15:52,377 [INFO] root: [TRANSLATE] Chunk 4 raw LLM output:
+```json
+{
+  "rewritten": "Inquire about the meaning or context of the phrase: hello darkness my old friend i come to you again?",
+  "subqueries": [
+    {
+      "text": "hello darkness",
+      "domain": null,
+      "subject": null
+    },
+    {
+      "text": "my old friend",
+      "domain": null,
+      "subject": null
+    },
+    {
+      "text": "i come to you again",
+      "domain": null,
+      "subject": null
+    }
+  ],
+  "domain": [
+    "biology",
+    "mathematics"
+  ],
+  "subject": [
+    "algebra",
+    "genetics"
+  ]
+}
+```
+2026-09-09 12:15:52,377 [INFO] root: [TRANSLATE] Chunk 4 parsed keys: ['rewritten', 'subqueries', 'domain', 'subject']
+2026-09-09 12:15:52,377 [INFO] root: [TRANSLATE] Chunk 4 rewritten: Inquire about the meaning or context of the phrase: hello darkness my old friend i come to you again?
+2026-09-09 12:15:52,377 [INFO] root: [TRANSLATE] Chunk 4 subqueries: [{'text': 'hello darkness', 'domain': None, 'subject': None}, {'text': 'my old friend', 'domain': None, 'subject': None}, {'text': 'i come to you again', 'domain': None, 'subject': None}]
+2026-09-09 12:15:52,377 [INFO] root: [TRANSLATE] Chunk 4: rewritten=Inquire about the meaning or context of the phrase: hello darkness my old friend i come to you again?
+2026-09-09 12:15:52,377 [INFO] root: [TRANSLATE] Chunk 4: subqueries=["text='hello darkness' domain=None subject=None", "text='my old friend' domain=None subject=None", "text='i come to you again' domain=None subject=None"]
+2026-09-09 12:15:52,378 [INFO] root: [ROUTES] Chunk 4: building routes…
+2026-09-09 12:15:52,378 [INFO] root: [ROUTES] valid_paths: {('biology', 'algebra'), ('mathematics', 'genetics')}
+2026-09-09 12:15:52,378 [INFO] root: [ROUTES] evaluating subquery — domain=None subject=None
+2026-09-09 12:15:52,378 [WARNING] root: [ROUTES] skipping — missing domain or subject
+2026-09-09 12:15:52,378 [INFO] root: [ROUTES] evaluating subquery — domain=None subject=None
+2026-09-09 12:15:52,378 [WARNING] root: [ROUTES] skipping — missing domain or subject
+2026-09-09 12:15:52,378 [INFO] root: [ROUTES] evaluating subquery — domain=None subject=None
+2026-09-09 12:15:52,378 [WARNING] root: [ROUTES] skipping — missing domain or subject
+2026-09-09 12:15:52,378 [INFO] root: [ROUTES] total constructed: 0
+2026-09-09 12:15:52,379 [INFO] root: [ROUTES] Chunk 4: 0 routes — []
+2026-09-09 12:15:55,233 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:15:55,233 [WARNING] root: [ROUTES] Chunk 4: no valid KB routes — checking retrieval cache as fallback…
+2026-09-09 12:15:55,451 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:15:55,451 [WARNING] root: [RETRIEVE] Chunk 4: no routes and no retrieval cache — context will be empty
+2026-09-09 12:15:55,451 [WARNING] root: [ROUTES] Chunk 4: no valid KB routes — skipping retrieval
+2026-09-09 12:15:55,451 [INFO] root: [CONTEXT] final context: 0 chars
+2026-09-09 12:15:55,451 [INFO] root: [CONTEXT] Chunk 4: 0 chars built
+2026-09-09 12:15:55,451 [INFO] root: [CONTEXT] Chunk 4 context preview:
+
+2026-09-09 12:15:55,452 [INFO] root: [PROMPT] Chunk 4: filled prompt (10175 chars) preview:
+
+You are an expert learning diagnostics engine and pedagogical tutor.
+
+══════════════════════════════════════════════════════
+ROLES — READ BEFORE ANYTHING ELSE
+══════════════════════════════════════════════════════
+SUBJECT OF ANALYSIS  → THE_CURRENT_NOTE ONLY
+  - Every chunk_excerpt and student_claim for non-missing_concept findings
+    MUST be a direct quote or close paraphrase of text in THE_CUR
+2026-09-09 12:15:55,464 [INFO] root: [DEBUG] prompt cache written → /home/harbinger/.cache/cerebrum/bubble_cache/89320dbd4e0a792bc1676fde2d5bccfc/debug/prompts/01KY5JC2NZ1WR0M20JDFN063T7/01KY5JC2NZ1WR0M20JDFN063T7_chunk_4.json
+2026-09-09 12:15:55,464 [INFO] root: [LLM] Chunk 4: invoking _ollama_local_call…
+2026-09-09 12:16:28,958 [INFO] root: [OLLAMA] response keys: ['model', 'created_at', 'response', 'done', 'done_reason', 'context', 'total_duration', 'load_duration', 'prompt_eval_count', 'prompt_eval_duration', 'eval_count', 'eval_duration']
+2026-09-09 12:16:28,958 [INFO] root: [OLLAMA] response received — 1066 chars
+2026-09-09 12:16:28,959 [INFO] root: [LLM] Chunk 4: raw response (1066 chars) preview:
+{"chunk_diagnostics": [
+  {
+    "findings": [
+      {
+        "finding_index": 0,
+        "type": "weak_point",
+        "severity": "low",
+        "confidence":1.0,
+        "context_coverage":false,
+        "student_claim": "hello darkness my old friend I come to you again?",
+        "correct_understanding": "No relevant technical concept is present in this chunk.",
+        "gap_explanation": "The
+2026-09-09 12:16:28,998 [INFO] common.cache_inator: Cached analysis chunk 4 for note 01KY5JC2NZ1WR0M20JDFN063T7 v2.0299999999999994
+2026-09-09 12:16:28,998 [INFO] root: [CACHE] stored chunk 4 → cache_file
+2026-09-09 12:16:28,998 [INFO] root: [STREAM] Chunk 4: analysis complete — diagnostics=1 mastery=novice
+2026-09-09 12:16:28,999 [INFO] root: [RESET] clearing retrieved_docs, constructed_query, translation_results
+2026-09-09 12:16:28,999 [INFO] cerebrum_core.learning_center_inator: Chunk 4 — analysed
+2026-09-09 12:16:28,999 [INFO] root: [STREAM] ── Chunk 3 ──────────────────────────────────
+2026-09-09 12:16:28,999 [INFO] root: [STREAM] bytes=1777:2823 fingerprint=e82429293bca…
+2026-09-09 12:16:29,000 [INFO] common.cache_inator: Cache MISS — chunk_3.json is stale
+2026-09-09 12:16:29,001 [INFO] root: [CACHE] miss — no valid cache for note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:16:29,001 [INFO] root: [STREAM] Chunk 3: fingerprint unchanged but no cache — re-analysing
+2026-09-09 12:16:29,001 [INFO] root: [FETCH] chunk_index=3 bytes=1777:2823 chars=1046
+2026-09-09 12:16:29,001 [INFO] root: [FETCH] Chunk 3: 1046 chars fetched
+2026-09-09 12:16:29,001 [INFO] root: [FETCH] Chunk 3 content preview:
+| Data Handling Principles | How it works | Applications | Patterns that justify type use | Big O |
+| --- | --- | --- | --- | --- |
+| First In First Out | first object added is the first item removed | a queue, this best used for the oldest waiting item. | Nested structure, Undo Browesr Back, functi
+2026-09-09 12:16:29,001 [INFO] root: [TRANSLATE] Chunk 3: translating to KB query…
+2026-09-09 12:16:29,002 [INFO] root: [TRANSLATE] available_stores: {'domains': ['biology', 'mathematics'], 'subjects': ['algebra', 'genetics'], 'topics': [], 'subtopics': []}
+2026-09-09 12:16:29,002 [INFO] root: [TRANSLATE] Chunk 3 prompt preview:
+
+You are a note to query translator for a retrieval-augmented generation system.
+
+User note: | Data Handling Principles | How it works | Applications | Patterns that justify type use | Big O |
+| --- | --- | --- | --- | --- |
+| First In First Out | first object added is the first item removed | a que
+2026-09-09 12:17:07,486 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/generate "HTTP/1.1 200 OK"
+2026-09-09 12:17:19,555 [INFO] root: [TRANSLATE] Chunk 3 raw LLM output:
+```json
+{
+  "rewritten": "Compare the principles, data structures, applications, justification patterns, and Big O complexity for First In First Out (FIFO), First in Last Out (FILO), Last In First Out (LIFO), Last in Last Out (LILO), and Best in, First Out (BIFO) data handling methods.",
+  "subqueries": [
+    {
+      "text": "What are the principles, structures, applications, patterns, and Big O complexity for First In First Out (FIFO)?",
+      "domain": "mathematics",
+      "subject": "algebra"
+    },
+    {
+      "text": "What are the principles, structures, applications, and justification patterns for Last In First Out (LIFO)?",
+      "domain": "mathematics",
+      "subject": "algebra"
+    },
+    {
+      "text": "What is the mechanism and Big O complexity for Best in, First Out (BIFO) using heaps?",
+      "domain": "mathematics",
+      "subject": "algebra"
+    }
+  ],
+  "domain": [
+    "mathematics"
+  ],
+  "subject": [
+    "algebra"
+  ]
+}
+```
+2026-09-09 12:17:19,556 [INFO] root: [TRANSLATE] Chunk 3 parsed keys: ['rewritten', 'subqueries', 'domain', 'subject']
+2026-09-09 12:17:19,556 [INFO] root: [TRANSLATE] Chunk 3 rewritten: Compare the principles, data structures, applications, justification patterns, and Big O complexity for First In First O
+2026-09-09 12:17:19,556 [INFO] root: [TRANSLATE] Chunk 3 subqueries: [{'text': 'What are the principles, structures, applications, patterns, and Big O complexity for First In First Out (FIFO)?', 'domain': 'mathematics', 'subject': 'algebra'}, {'text': 'What are the principles, structures, applications, and justification patterns for Last In First Out (LIFO)?', 'domain': 'mathematics', 'subject': 'algebra'}, {'text': 'What is the mechanism and Big O complexity for Best in, First Out (BIFO) using heaps?', 'domain': 'mathematics', 'subject': 'algebra'}]
+2026-09-09 12:17:19,556 [INFO] root: [TRANSLATE] Chunk 3: rewritten=Compare the principles, data structures, applications, justification patterns, and Big O complexity for First In First O
+2026-09-09 12:17:19,556 [INFO] root: [TRANSLATE] Chunk 3: subqueries=["text='What are the principles, structures, applications, patterns, and Big O complexity for First In First Out (FIFO)?' domain='mathematics' subject='algebra'", "text='What are the principles, structures, applications, and justification patterns for Last In First Out (LIFO)?' domain='mathematics' subject='algebra'", "text='What is the mechanism and Big O complexity for Best in, First Out (BIFO) using heaps?' domain='mathematics' subject='algebra'"]
+2026-09-09 12:17:19,556 [INFO] root: [ROUTES] Chunk 3: building routes…
+2026-09-09 12:17:19,557 [INFO] root: [ROUTES] valid_paths: {('biology', 'algebra'), ('mathematics', 'genetics')}
+2026-09-09 12:17:19,557 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:17:19,557 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:17:19,557 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:17:19,557 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:17:19,557 [INFO] root: [ROUTES] evaluating subquery — domain=mathematics subject=algebra
+2026-09-09 12:17:19,557 [WARNING] root: [ROUTES] skipping — (mathematics, algebra) not in valid_paths
+2026-09-09 12:17:19,557 [INFO] root: [ROUTES] total constructed: 0
+2026-09-09 12:17:19,557 [INFO] root: [ROUTES] Chunk 3: 0 routes — []
+2026-09-09 12:17:21,959 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:17:21,959 [WARNING] root: [ROUTES] Chunk 3: no valid KB routes — checking retrieval cache as fallback…
+2026-09-09 12:17:22,161 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:17:22,162 [WARNING] root: [RETRIEVE] Chunk 3: no routes and no retrieval cache — context will be empty
+2026-09-09 12:17:22,162 [WARNING] root: [ROUTES] Chunk 3: no valid KB routes — skipping retrieval
+2026-09-09 12:17:22,162 [INFO] root: [CONTEXT] final context: 0 chars
+2026-09-09 12:17:22,162 [INFO] root: [CONTEXT] Chunk 3: 0 chars built
+2026-09-09 12:17:22,163 [INFO] root: [CONTEXT] Chunk 3 context preview:
+
+2026-09-09 12:17:22,163 [INFO] root: [PROMPT] Chunk 3: filled prompt (11172 chars) preview:
+
+You are an expert learning diagnostics engine and pedagogical tutor.
+
+══════════════════════════════════════════════════════
+ROLES — READ BEFORE ANYTHING ELSE
+══════════════════════════════════════════════════════
+SUBJECT OF ANALYSIS  → THE_CURRENT_NOTE ONLY
+  - Every chunk_excerpt and student_claim for non-missing_concept findings
+    MUST be a direct quote or close paraphrase of text in THE_CUR
+2026-09-09 12:17:22,175 [INFO] root: [DEBUG] prompt cache written → /home/harbinger/.cache/cerebrum/bubble_cache/89320dbd4e0a792bc1676fde2d5bccfc/debug/prompts/01KY5JC2NZ1WR0M20JDFN063T7/01KY5JC2NZ1WR0M20JDFN063T7_chunk_3.json
+2026-09-09 12:17:22,175 [INFO] root: [LLM] Chunk 3: invoking _ollama_local_call…
+2026-09-09 12:19:01,937 [INFO] root: [OLLAMA] response keys: ['model', 'created_at', 'response', 'done', 'done_reason', 'context', 'total_duration', 'load_duration', 'prompt_eval_count', 'prompt_eval_duration', 'eval_count', 'eval_duration']
+2026-09-09 12:19:01,937 [INFO] root: [OLLAMA] response received — 6945 chars
+2026-09-09 12:19:01,937 [INFO] root: [LLM] Chunk 3: raw response (6945 chars) preview:
+{"chunk_diagnostics": [
+  {
+    "findings": [
+      {
+        "finding_index": 0,
+        "type": "weak_point",
+        "severity": "low",
+        "confidence": 1.0,
+        "context_coverage": true,
+        "student_claim": "First In First Out | first object added is the first item removed | a queue, this best used for the oldest waiting item. | Nested structure, Undo Browesr Back, function calls
+2026-09-09 12:19:01,966 [INFO] common.cache_inator: Cached analysis chunk 3 for note 01KY5JC2NZ1WR0M20JDFN063T7 v2.0299999999999994
+2026-09-09 12:19:01,966 [INFO] root: [CACHE] stored chunk 3 → cache_file
+2026-09-09 12:19:01,966 [INFO] root: [STREAM] Chunk 3: analysis complete — diagnostics=1 mastery=developing
+2026-09-09 12:19:01,966 [INFO] root: [RESET] clearing retrieved_docs, constructed_query, translation_results
+2026-09-09 12:19:01,966 [INFO] cerebrum_core.learning_center_inator: Chunk 3 — analysed
+2026-09-09 12:19:01,966 [INFO] root: [STREAM] ── Chunk 1 ──────────────────────────────────
+2026-09-09 12:19:01,966 [INFO] root: [STREAM] bytes=905:1047 fingerprint=f289e687755a…
+2026-09-09 12:19:02,004 [INFO] common.cache_inator: Cache HIT for note 01KY5JC2NZ1WR0M20JDFN063T7 — 4 chunks
+2026-09-09 12:19:02,004 [INFO] root: [CACHE] hit — chunk 1 for note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:19:02,005 [INFO] root: [STREAM] Chunk 1: fingerprint unchanged — serving from cache
+2026-09-09 12:19:02,005 [INFO] common.cache_inator: Cache HIT for note 01KY5JC2NZ1WR0M20JDFN063T7 — 4 chunks
+2026-09-09 12:19:02,006 [INFO] root: [CACHE] hit — chunk 1 for note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:19:02,006 [INFO] cerebrum_core.learning_center_inator: Chunk 1 — cached
+2026-09-09 12:19:02,047 [INFO] cerebrum_core.learning_center_inator: Assigned topic 'Undefined' (id=a7d11312b264468a8789aae093707ab5) to note 01KY5JC2NZ1WR0M20JDFN063T7
+2026-09-09 12:19:04,919 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:19:05,067 [INFO] common.cache_inator: VectorCache: cached 1 doc(s) at /home/harbinger/.local/share/cerebrum/study_bubbles/89320dbd4e0a792bc1676fde2d5bccfc/.derived/analyses/01KY5JC2NZ1WR0M20JDFN063T7/analysis_history
+2026-09-09 12:19:05,068 [INFO] common.cache_inator: Persisted analysis v2.0299999999999994 for note 01KY5JC2NZ1WR0M20JDFN063T7 to vector history (1 doc(s))
+2026-09-09 12:19:05,626 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:19:05,910 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:19:06,182 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 12:19:06,435 [INFO] httpx: HTTP Request: POST http://127.0.0.1:11434/api/embed "HTTP/1.1 200 OK"
+2026-09-09 22:21:42,495 [INFO] uvicorn.error: Shutting down
+2026-09-09 22:21:43,105 [INFO] uvicorn.error: Waiting for application shutdown.
+2026-09-09 22:21:43,107 [INFO] uvicorn.error: Application shutdown complete.
+2026-09-09 22:21:43,108 [INFO] uvicorn.error: Finished server process [5799]
+2026-09-09 22:21:43,153 [INFO] uvicorn.error: Stopping reloader process [5786]
+2026-09-09 23:13:51,752 [INFO] uvicorn.error: Will watch for changes in these directories: ['/run/media/harbinger/nixfiles/projects/Cerebrum-Daemon/src']
+2026-09-09 23:13:51,778 [INFO] uvicorn.error: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+2026-09-09 23:13:51,779 [INFO] uvicorn.error: Started reloader process [8654] using WatchFiles
+2026-09-09 23:13:55,060 [INFO] uvicorn.error: Started server process [8721]
+2026-09-09 23:13:55,060 [INFO] uvicorn.error: Waiting for application startup.
+2026-09-09 23:13:55,180 [INFO] cerebrum: [QUEUE] worker started
+2026-09-09 23:13:55,180 [INFO] cerebrum_core.learning_center_inator: Engram generation queue worker started (polling every 60s)
+2026-09-09 23:13:55,181 [INFO] cerebrum_core.engrams.grading.worker: Grading worker started (polling every 5s)
+2026-09-09 23:13:55,182 [INFO] uvicorn.error: Application startup complete.
+2026-09-10 01:03:59,109 [INFO] uvicorn.error: Shutting down
+2026-09-10 01:03:59,210 [INFO] uvicorn.error: Waiting for application shutdown.
+2026-09-10 01:03:59,211 [INFO] uvicorn.error: Application shutdown complete.
+2026-09-10 01:03:59,212 [INFO] uvicorn.error: Finished server process [8721]
+2026-09-10 01:03:59,221 [INFO] uvicorn.error: Stopping reloader process [8654]
