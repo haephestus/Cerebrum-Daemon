@@ -196,7 +196,7 @@ class WeeksMixin:
         week["days"] = days
         return week
 
-    def fetch_week_inator(self, week_id: int) -> Optional[dict]:
+    def fetch_week_inator(self, week_id: int) -> dict | None:
         conn = self._get_conn()
         try:
             week_row = conn.execute(
@@ -208,7 +208,7 @@ class WeeksMixin:
         finally:
             conn.close()
 
-    def fetch_current_week_inator(self, plan_id: str) -> Optional[dict]:
+    def fetch_current_week_inator(self, plan_id: str) -> dict | None:
         """The week with status='active' for this plan. There should be
         at most one — the service layer is responsible for advancing
         which week is active as time/completion progresses; this is a

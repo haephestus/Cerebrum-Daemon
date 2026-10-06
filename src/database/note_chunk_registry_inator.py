@@ -17,9 +17,9 @@ class _NoteChunkRecordInator:
     byte_end: int
     token_count: int
     chunk_type: str
-    parent_chunk_index: Optional[int]
+    parent_chunk_index: int | None
     embedded: int
-    page_id: Optional[str] = None
+    page_id: str | None = None
 
 
 class NoteChunkRegisterInator:

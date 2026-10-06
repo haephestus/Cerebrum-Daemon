@@ -17,7 +17,7 @@ _UA = "Cerebrum-Daemon/dev (research/study assistant)"
 
 
 def get_json(
-    url: str, params: Optional[dict] = None, timeout: float = 8.0
+    url: str, params: dict | None = None, timeout: float = 8.0
 ) -> Optional[Any]:
     try:
         import httpx

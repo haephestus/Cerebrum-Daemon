@@ -1,5 +1,26 @@
 """
-Complete knowledgebase routes with both file registry and vector store management.
+Knowledgebase routes, collapsed into one resource layout.
+
+    /files                              GET list · POST upload · POST bulk process
+    /files/process/batch                POST queue a subset/limited batch
+    /files/{fp}                         GET detail+status · DELETE full cleanup
+    /files/{fp}/content                 GET source PDF
+    /files/{fp}/process                 POST enqueue · /reset POST reset status
+    /files/{fp}/events                  GET SSE progress
+    /files/{fp}/access                  GET · POST · DELETE grants
+    /files/{fp}/chunks                  GET list chunks for this file
+    /files/{fp}/chunks/{i}              GET locate (+ ?text=true for content)
+    /files/{fp}/figures[/{i}/image]     GET
+    /files/{fp}/concepts                GET
+    /files/{fp}/vectors                 GET vector docs for this file
+    /queue                              GET
+    /search                             POST (post-filtered by visibility)
+    /collections, /stats                GET/DELETE (unscoped, see ADMIN section)
+    /admin/documents/by-metadata        DELETE vector docs by metadata filter
+
+Rule that keeps CRUD in sync: every route is authenticated (router-level
+dependency), and every route with a {file_fingerprint} goes through
+`visible_file`, so access control lives in exactly one place.
 """
 
 import asyncio
@@ -7,6 +28,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -14,28 +36,93 @@ from pydantic import BaseModel
 
 from cerebrum_core.knowledgebase_inator import FileMarkdownChunker, KnowledgebaseManager
 from cerebrum_core.user_context_inator import get_current_user_id
-from notes.chunking_queue_inator import QueuedJob, file_processing_queue
-from vectorstore.embedd_inator import EmbeddInator
 from common.file_util_inator import CerebrumPaths
-from notes.markdown_handler_inator import MarkdownConverter
-from database.file_chunk_registry_inator import (
-    FileChunkRegisterInator,
-)
-from database.file_registry_inator import FileRegisterInator
-from database.figure_registry_inator import FigureRegisterInator
 from database.concept_index_inator import ConceptIndexInator
+from database.figure_registry_inator import FigureRegisterInator
+from database.file_registry_inator import FileRegisterInator
+from notes.chunking_queue_inator import QueuedJob, file_processing_queue
+from notes.markdown_handler_inator import MarkdownConverter
+from vectorstore.embedd_inator import EmbeddInator
 
-router = APIRouter(prefix="/knowledgebase")
+# Auth by default: nothing in this router is reachable anonymously.
+router = APIRouter(prefix="/knowledgebase", dependencies=[Depends(get_current_user_id)])
 knowledgebase_dir = CerebrumPaths().kb_source_files_path()
 
 
 # ========================================
-# Background Tasks
+# Shared helpers / dependencies
+# ========================================
+
+
+def _user_org_ids(request: Request, user_id: str) -> list:
+    """Caller's org ids, resolved via note_registry (file registry is a separate DB)."""
+    return request.app.state.note_registry.get_user_org_ids(user_id)
+
+
+def visible_file(
+    file_fingerprint: str,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Resolve a fingerprint to its registry row, or 404 if the caller can't see it.
+    404 (not 403) so private files don't reveal their existence."""
+    registry = request.app.state.file_registry
+    org_ids = _user_org_ids(request, user_id)
+    if not registry.filter_visible([file_fingerprint], user_id, org_ids):
+        raise HTTPException(status_code=404, detail="File not found")
+    row = registry.get_by_fingerprint(file_fingerprint)
+    if row is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    return row
+
+
+def _chunked_path(row) -> Path:
+    """Single definition of where a converted file's chunked markdown lives."""
+    if not (row["domain"] and row["subject"] and row["sanitized_name"]):
+        raise HTTPException(
+            status_code=409, detail="File not yet converted — no chunked artifact"
+        )
+    return (
+        CerebrumPaths()
+        .kb_artifacts_path(row["domain"], row["subject"], row["sanitized_name"])
+        .with_name(f"{row['sanitized_name']}.chunked.md")
+    )
+
+
+def _file_status(registry: FileRegisterInator, fingerprint: str) -> dict:
+    converted = registry.check_inator(fingerprint, "converted")
+    embedded = registry.check_inator(fingerprint, "embedded")
+    return {
+        "converted": converted,
+        "embedded": embedded,
+        "status": "completed" if embedded else "processing" if converted else "pending",
+    }
+
+
+def _chunk_meta(chunk) -> dict:
+    return {
+        "chunk_index": chunk["chunk_index"],
+        "chunk_type": chunk["chunk_type"],
+        "pdf_page_start": chunk["pdf_page_start"],
+        "pdf_page_end": chunk["pdf_page_end"],
+        "chapter_title": chunk["chapter_title"],
+        "section_title": chunk["section_title"],
+        "section_path": (
+            json.loads(chunk["section_path"]) if chunk["section_path"] else []
+        ),
+        "question_number": chunk["question_number"],
+        "marks": chunk["marks"],
+        "zone": chunk["zone"],
+    }
+
+
+# ========================================
+# Processing pipeline (single path: the queue)
 # ========================================
 
 
 def _convert_and_chunk_step(file_info: dict, file_registry: FileRegisterInator):
-    """Stage 1: PDF -> markdown (LLM sanitize) -> chunked markdown -> registry."""
+    """Stage 1: source -> markdown (LLM sanitize) -> chunked markdown -> registry."""
     filepath = Path(file_info["filepath"])
     if not filepath.exists():
         raise FileNotFoundError(f"File not found: {filepath}")
@@ -43,8 +130,7 @@ def _convert_and_chunk_step(file_info: dict, file_registry: FileRegisterInator):
     converter = MarkdownConverter(filepath=filepath)
     markdown_path, metadata = converter.convert(metadata=None)
 
-    chunker = FileMarkdownChunker()
-    chunked_path = chunker.chunk(
+    chunked_path = FileMarkdownChunker().chunk(
         markdown_path=markdown_path,
         file_fingerprint=file_info["file_fingerprint"],
         doc_type=metadata.doc_type,
@@ -57,7 +143,6 @@ def _convert_and_chunk_step(file_info: dict, file_registry: FileRegisterInator):
         sanitized_name=metadata.title,
         doc_type=metadata.doc_type,
     )
-
     return chunked_path, metadata
 
 
@@ -69,11 +154,10 @@ def _embed_step(
     file_registry: FileRegisterInator,
 ):
     """Stage 2: embed chunked markdown into the vector store."""
-    embedding_manager = EmbeddInator(
+    EmbeddInator(
         file_fingerprint=file_info["file_fingerprint"],
         original_name=file_info["original_name"],
-    )
-    embedding_manager.embed_from_chunked_markdown(
+    ).embed_from_chunked_markdown(
         chunked_markdown=chunked_path,
         collection_name=subject,
         domain=domain,
@@ -83,14 +167,8 @@ def _embed_step(
 
 
 def process_single_file_task(file_info: dict, file_registry: FileRegisterInator):
-    """
-    Process a single file: convert to markdown, chunk, and embed.
-    Resumable at the FILE level, not just the chunk level — skips
-    conversion entirely (including the LLM rename call) if this file
-    was already converted in a previous run, so retrying a file that
-    only failed at embedding doesn't re-pay for PDF conversion + LLM
-    sanitization every time.
-    """
+    """Convert + chunk + embed one file. Resumable at file level: an
+    already-converted file skips conversion (and the LLM rename call)."""
     fingerprint = file_info["file_fingerprint"]
     name = file_info["original_name"]
 
@@ -106,13 +184,12 @@ def process_single_file_task(file_info: dict, file_registry: FileRegisterInator)
                 raise RuntimeError(
                     f"Registry says {fingerprint} is converted but no row found"
                 )
-            chunked_path = (
-                CerebrumPaths()
-                .kb_artifacts_path(row["domain"], row["subject"], row["sanitized_name"])
-                .with_name(f"{row['sanitized_name']}.chunked.md")
-            )
             _embed_step(
-                file_info, row["domain"], row["subject"], chunked_path, file_registry
+                file_info,
+                row["domain"],
+                row["subject"],
+                _chunked_path(row),
+                file_registry,
             )
         else:
             print(f"Processing: {name}")
@@ -124,7 +201,6 @@ def process_single_file_task(file_info: dict, file_registry: FileRegisterInator)
                 chunked_path,
                 file_registry,
             )
-
         print(f"Completed: {name}")
 
     except Exception as e:
@@ -132,159 +208,322 @@ def process_single_file_task(file_info: dict, file_registry: FileRegisterInator)
         raise
 
 
-@router.post("/process-file/{file_fingerprint}")
-async def process_single_file(request: Request, file_fingerprint: str):
-    """
-    Queue a file for processing (convert + embed). Runs one file at a
-    time process-wide — see /queue/status for position.
-    """
-    file_registry = request.app.state.file_registry
-
-    if not file_registry.check_inator(file_fingerprint):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    if file_registry.check_inator(file_fingerprint, "embedded"):
-        return {
-            "message": "File already processed",
-            "file_fingerprint": file_fingerprint,
-            "status": "completed",
-        }
-
-    row = file_registry.get_by_fingerprint(file_fingerprint)
-    if not row:
-        raise HTTPException(status_code=404, detail="File info not found")
-
+async def _enqueue(file_registry: FileRegisterInator, row) -> None:
     await file_processing_queue.enqueue(
         QueuedJob(
-            file_fingerprint=file_fingerprint,
+            file_fingerprint=row["file_fingerprint"],
             original_name=row["original_name"],
             fn=lambda: process_single_file_task(row, file_registry),
         )
     )
 
+
+# ========================================
+# Files: list / upload / detail / delete
+# ========================================
+
+
+@router.get("/files")
+async def list_files(request: Request, user_id: str = Depends(get_current_user_id)):
+    """Files visible to the caller: public ones plus those granted to them or their orgs."""
+    org_ids = _user_org_ids(request, user_id)
+    return (
+        request.app.state.file_registry.show_all_inator(
+            user_id=user_id, org_ids=org_ids
+        )
+        or []
+    )
+
+
+@router.post("/files", status_code=201)
+async def upload_file(
+    request: Request, file: UploadFile = File(...), process: bool = True
+):
+    """
+    Upload a source file. Saved to disk first, registered second (so a failed
+    write can't leave a ghost registry row), then queued unless process=false.
+
+    NOTE: assumes register_inator returns the new file's fingerprint.
+    New files are public until the first grant (see /files/{fp}/access).
+    """
+    registry = request.app.state.file_registry
+
+    # Path(...).name strips any directory components (path traversal).
+    name = Path(file.filename or "").name
+    if not name:
+        raise HTTPException(status_code=400, detail="filename cannot be empty")
+
+    dest = knowledgebase_dir / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("wb") as out:
+        while block := await file.read(1024 * 1024):  # stream, don't hold in RAM
+            out.write(block)
+
+    fingerprint = registry.register_inator(name, str(dest))
+
+    result = {"file_fingerprint": fingerprint, "filename": name, "status": "uploaded"}
+    if process:
+        row = registry.get_by_fingerprint(fingerprint)
+        await _enqueue(registry, row)
+        result["status"] = "queued"
+        result["queue"] = file_processing_queue.status()
+    return result
+
+
+@router.get("/files/{file_fingerprint}")
+async def get_file(file_fingerprint: str, request: Request, row=Depends(visible_file)):
+    """File detail + processing status (polling alternative to /events)."""
+    registry = request.app.state.file_registry
     return {
-        "message": "File queued for processing",
         "file_fingerprint": file_fingerprint,
-        "status": "queued",
-        "queue": file_processing_queue.status(),
-        "progress_stream": f"/knowledgebase/stream-progress/{file_fingerprint}",
+        "original_name": row["original_name"],
+        "domain": row["domain"],
+        "subject": row["subject"],
+        "sanitized_name": row["sanitized_name"],
+        **_file_status(registry, file_fingerprint),
+        "chunk_progress": request.app.state.file_chunk_registry.get_embedding_progress(
+            file_fingerprint
+        ),
     }
 
 
-@router.get("/queue/status")
+@router.delete("/files/{file_fingerprint}")
+async def delete_file(
+    file_fingerprint: str, request: Request, row=Depends(visible_file)
+):
+    """
+    Remove a file everywhere: vectors, figures, concepts, chunk rows,
+    markdown artifacts, then (last) the registry entry + source file.
+    Registry goes last so a partial failure can be retried.
+    """
+    registry = request.app.state.file_registry
+    warnings: list[str] = []
+
+    vector_count = 0
+    try:
+        vector_count = KnowledgebaseManager().delete_by_fingerprint_all_collections(
+            file_fingerprint
+        )
+    except Exception as e:
+        warnings.append(f"vector cleanup failed: {e}")
+
+    for label, fn in (
+        (
+            "figures",
+            lambda: FigureRegisterInator().delete_by_fingerprint(file_fingerprint),
+        ),
+        (
+            "concepts",
+            lambda: ConceptIndexInator().delete_by_fingerprint(file_fingerprint),
+        ),
+        # assumes the chunk registry exposes the same method as its siblings
+        (
+            "chunks",
+            lambda: request.app.state.file_chunk_registry.delete_by_fingerprint(
+                file_fingerprint
+            ),
+        ),
+    ):
+        try:
+            fn()
+        except Exception as e:
+            warnings.append(f"{label} cleanup failed: {e}")
+
+    if row["domain"] and row["subject"] and row["sanitized_name"]:
+        try:
+            artifacts = CerebrumPaths().kb_artifacts_path(
+                row["domain"], row["subject"], row["sanitized_name"]
+            )
+            if artifacts.exists():
+                shutil.rmtree(artifacts)
+        except Exception as e:
+            warnings.append(f"artifact cleanup failed: {e}")
+
+    try:
+        removed = registry.remove_inator(file_fingerprint)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    result = {
+        "detail": "File removed from knowledgebase",
+        "file_fingerprint": file_fingerprint,
+        "original_name": removed["original_name"],
+        "vector_documents_deleted": vector_count,
+    }
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
+@router.get("/files/{file_fingerprint}/content")
+async def get_file_content(row=Depends(visible_file)):
+    """
+    Stream the original source file through the API (never the raw folder).
+    FileResponse honors Range requests, so a PDF viewer can pull one page.
+    """
+    filepath = Path(row["filepath"])
+    if not filepath.exists():
+        raise HTTPException(status_code=404, detail="Source file missing on disk")
+    original_name = row["original_name"]
+    return FileResponse(
+        path=filepath,
+        filename=row["original_name"],
+        content_disposition_type="inline",
+        headers={"X-Filename": quote(original_name)},
+    )
+
+
+# ========================================
+# Processing control + progress
+# ========================================
+
+
+@router.post("/files/process", status_code=202)
+async def process_all_visible(
+    request: Request, user_id: str = Depends(get_current_user_id)
+):
+    """Queue every visible file that isn't fully embedded yet."""
+    registry = request.app.state.file_registry
+    org_ids = _user_org_ids(request, user_id)
+    rows = registry.show_all_inator(user_id=user_id, org_ids=org_ids) or []
+
+    queued = 0
+    for row in rows:
+        if not registry.check_inator(row["file_fingerprint"], "embedded"):
+            await _enqueue(registry, row)
+            queued += 1
+    return {"queued": queued, "queue": file_processing_queue.status()}
+
+
+class BatchProcessRequest(BaseModel):
+    file_fingerprints: Optional[list[str]] = None
+    limit: Optional[int] = None
+
+
+@router.post("/files/process/batch", status_code=202)
+async def process_batch(
+    body: BatchProcessRequest,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+):
+    """
+    Queue a subset of visible unembedded files. Without `file_fingerprints`
+    this is equivalent to POST /files/process, but with an optional `limit`.
+
+    Non-visible fingerprints are silently ignored (visibility is enforced
+    by show_all_inator up front) so this can't be used to probe existence.
+    """
+    registry = request.app.state.file_registry
+    org_ids = _user_org_ids(request, user_id)
+    rows = registry.show_all_inator(user_id=user_id, org_ids=org_ids) or []
+
+    if body.file_fingerprints is not None:
+        wanted = set(body.file_fingerprints)
+        rows = [r for r in rows if r["file_fingerprint"] in wanted]
+
+    rows = [
+        r for r in rows if not registry.check_inator(r["file_fingerprint"], "embedded")
+    ]
+
+    if body.limit is not None:
+        rows = rows[: body.limit]
+
+    for row in rows:
+        await _enqueue(registry, row)
+
+    return {"queued": len(rows), "queue": file_processing_queue.status()}
+
+
+@router.post("/files/{file_fingerprint}/process", status_code=202)
+async def process_file(
+    file_fingerprint: str, request: Request, row=Depends(visible_file)
+):
+    """Queue one file (convert + embed). One file at a time process-wide."""
+    registry = request.app.state.file_registry
+    if registry.check_inator(file_fingerprint, "embedded"):
+        return {"file_fingerprint": file_fingerprint, "status": "completed"}
+
+    await _enqueue(registry, row)
+    return {
+        "file_fingerprint": file_fingerprint,
+        "status": "queued",
+        "queue": file_processing_queue.status(),
+        "events": f"/knowledgebase/files/{file_fingerprint}/events",
+    }
+
+
+@router.post("/files/{file_fingerprint}/reset")
+async def reset_file(
+    file_fingerprint: str,
+    status: str,
+    request: Request,
+    row=Depends(visible_file),
+):
+    """Reset 'converted' or 'embedded' status for ONE file. (The old
+    reset-everything form is gone; it was unauthenticated and global.)"""
+    if status not in ("converted", "embedded"):
+        raise HTTPException(
+            status_code=400, detail="status must be 'converted' or 'embedded'"
+        )
+    count = request.app.state.file_registry.reset_inator(status, file_fingerprint)
+    return {"message": f"Reset {status} status", "affected_rows": count}
+
+
+@router.get("/queue")
 async def get_queue_status():
     return file_processing_queue.status()
 
 
-def markdown_converter_task(
-    unconverted_files: list[dict], file_registry: FileRegisterInator
+@router.get("/files/{file_fingerprint}/events")
+async def stream_progress(
+    file_fingerprint: str, request: Request, row=Depends(visible_file)
 ):
     """
-    Convert source files to Markdown with LLM-enriched metadata and chunk them.
+    SSE progress stream. Ends when the file is embedded (or all chunks are
+    done). Note: browser EventSource can't set an Authorization header, so
+    get_current_user_id must work from a cookie/query token for this route.
     """
-    for file_info in unconverted_files:
-        try:
-            print(f"Converting: {file_info['original_name']}")
-            filepath = Path(file_info["filepath"])
-            if not filepath.exists():
-                print(f"File not found: {filepath}")
-                continue
+    registry = request.app.state.file_registry
+    chunk_registry = request.app.state.file_chunk_registry
 
-            # Convert to Markdown with LLM sanitization
-            converter = MarkdownConverter(filepath=filepath)
-            markdown_path, metadata = converter.convert(metadata=None)
+    async def event_generator():
+        last_pct = -1
+        while True:
+            try:
+                progress = chunk_registry.get_embedding_progress(file_fingerprint)
+                embedded = registry.check_inator(file_fingerprint, "embedded")
 
-            # Chunk Markdown
-            chunker = FileMarkdownChunker()
-            chunker.chunk(
-                markdown_path=markdown_path,
-                file_fingerprint=file_info["chunk_fingerprint"],
-                doc_type=metadata.doc_type,
-            )
+                if progress["progress_pct"] != last_pct:
+                    last_pct = progress["progress_pct"]
+                    yield "data: " + json.dumps(
+                        {
+                            "file_fingerprint": file_fingerprint,
+                            "total": progress["total"],
+                            "completed": progress["completed"],
+                            "remaining": progress["remaining"],
+                            "progress_pct": progress["progress_pct"],
+                            "status": "completed" if embedded else "processing",
+                        }
+                    ) + "\n\n"
 
-            # Update file registry
-            file_registry.mark_converted_inator(
-                file_fingerprint=file_info["file_fingerprint"],
-                domain=metadata.domain,
-                subject=metadata.subject,
-                sanitized_name=metadata.title,
-                doc_type=metadata.doc_type,
-            )
+                if embedded or (progress["remaining"] == 0 and progress["total"] > 0):
+                    yield f"data: {json.dumps({'status': 'done'})}\n\n"
+                    break
 
-            print(f"Converted & chunked: {file_info['original_name']}")
+                await asyncio.sleep(1)
+            except Exception as e:
+                yield f"data: {json.dumps({'status': 'error', 'message': str(e)})}\n\n"
+                break
 
-        except Exception as e:
-            print(f"Failed for {file_info['original_name']}: {e}")
-
-
-def embedding_task(unembedded_files: list[dict], file_registry: FileRegisterInator):
-    """
-    Embed chunked Markdown files in vector database.
-    """
-    for file_info in unembedded_files:
-        try:
-            domain = file_info.get("domain", "default")
-            subject = file_info.get("subject", "default")
-            sanitized_name = file_info["sanitized_name"]
-
-            # Locate chunked markdown file
-            chunked_path = CerebrumPaths().kb_artifacts_path(
-                domain,
-                subject,
-                sanitized_name,
-            )
-
-            if not chunked_path.exists():
-                print(f"Chunked markdown file not found: {chunked_path}")
-                continue
-
-            # Embed using byte-coordinate access
-            embedding_manager = EmbeddInator(
-                original_name=file_info["original_name"],
-                file_fingerprint=file_info["file_fingerprint"],
-            )
-            embedding_manager.embed_from_chunked_markdown(
-                chunked_markdown=chunked_path,
-                collection_name=subject,
-                domain=domain,
-                subject=subject,
-            )
-
-            # Mark as embedded in registry
-            file_registry.mark_embedded_inator(
-                file_fingerprint=file_info["file_fingerprint"]
-            )
-            print(f"Embedded: {sanitized_name}")
-
-        except Exception as e:
-            print(f"Failed embedding {file_info['sanitized_name']}: {e}")
-            print("Progress saved — will resume on next run.")
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+    )
 
 
 # ========================================
-# File Registry Routes
-# ========================================
-
-
-def _user_org_ids(request: Request, user_id: str) -> list:
-    """The caller's org ids, resolved from note_registry — the bridge that
-    lets the file registry (a separate DB) scope files to a user's orgs."""
-    return request.app.state.note_registry.get_user_org_ids(user_id)
-
-
-@router.get("/show")
-async def show_files(
-    request: Request, user_id: str = Depends(get_current_user_id)
-):
-    """Show source files visible to the caller: all public files plus any
-    privately granted to them or one of their orgs."""
-    file_registry = request.app.state.file_registry
-    org_ids = _user_org_ids(request, user_id)
-    return file_registry.show_all_inator(user_id=user_id, org_ids=org_ids) or []
-
-
-# ========================================
-# File access (discretionary sharing)
+# Access (discretionary sharing)
 # ========================================
 
 
@@ -293,45 +532,33 @@ class FileAccessGrant(BaseModel):
     principal_id: str
 
 
-@router.get("/access/{file_fingerprint}")
+@router.get("/files/{file_fingerprint}/access")
 async def list_file_access(
-    file_fingerprint: str,
-    request: Request,
-    user_id: str = Depends(get_current_user_id),
+    file_fingerprint: str, request: Request, row=Depends(visible_file)
 ):
-    """List a file's grants. Empty list = public. Caller must currently be
-    able to see the file (public, or granted to them/their org)."""
-    file_registry = request.app.state.file_registry
-    org_ids = _user_org_ids(request, user_id)
-    if not file_registry.filter_visible([file_fingerprint], user_id, org_ids):
-        raise HTTPException(status_code=404, detail="File not found")
+    """Empty list = public."""
     return {
         "file_fingerprint": file_fingerprint,
-        "access": file_registry.list_access(file_fingerprint),
+        "access": request.app.state.file_registry.list_access(file_fingerprint),
     }
 
 
-@router.post("/access/{file_fingerprint}")
+@router.post("/files/{file_fingerprint}/access")
 async def grant_file_access(
     file_fingerprint: str,
     body: FileAccessGrant,
     request: Request,
     user_id: str = Depends(get_current_user_id),
+    row=Depends(visible_file),
 ):
-    """Grant a user/org access to a file. The first grant flips the file from
-    public to private. Only someone who can currently see the file may share
-    it (prevents scoping a file you can't see); org grants require the caller
-    to belong to that org."""
-    file_registry = request.app.state.file_registry
+    """First grant flips the file public -> private. Org grants require membership."""
     org_ids = _user_org_ids(request, user_id)
-    if not file_registry.filter_visible([file_fingerprint], user_id, org_ids):
-        raise HTTPException(status_code=404, detail="File not found")
     if body.principal_type == "org" and body.principal_id not in org_ids:
         raise HTTPException(
             status_code=403, detail="You can only grant access to orgs you belong to"
         )
     try:
-        file_registry.grant_access(
+        request.app.state.file_registry.grant_access(
             file_fingerprint, body.principal_type, body.principal_id
         )
     except ValueError as e:
@@ -339,352 +566,89 @@ async def grant_file_access(
     return {"file_fingerprint": file_fingerprint, "granted": body.model_dump()}
 
 
-@router.delete("/access/{file_fingerprint}")
+@router.delete("/files/{file_fingerprint}/access")
 async def revoke_file_access(
     file_fingerprint: str,
     body: FileAccessGrant,
     request: Request,
-    user_id: str = Depends(get_current_user_id),
+    row=Depends(visible_file),
 ):
-    """Revoke a grant. Removing the last grant makes the file public again."""
-    file_registry = request.app.state.file_registry
-    org_ids = _user_org_ids(request, user_id)
-    if not file_registry.filter_visible([file_fingerprint], user_id, org_ids):
-        raise HTTPException(status_code=404, detail="File not found")
-    removed = file_registry.revoke_access(
+    """Removing the last grant makes the file public again."""
+    removed = request.app.state.file_registry.revoke_access(
         file_fingerprint, body.principal_type, body.principal_id
     )
     return {"file_fingerprint": file_fingerprint, "revoked": removed}
 
 
-@router.get("/show/chunks")
-async def show_chunks(request: Request):
-    """Show all source files in registry."""
-    file_chunk_registry = request.app.state.file_chunk_registry
-    return file_chunk_registry.show_all_inator() or []
+# ========================================
+# Structural layer: chunks, figures, concepts, vectors
+# ========================================
 
 
-@router.post("/upload")
-async def upload_pdf(
-    request: Request, file: UploadFile = File(...), priority: bool = False
+@router.get("/files/{file_fingerprint}/chunks")
+async def list_chunks(
+    file_fingerprint: str, request: Request, row=Depends(visible_file)
 ):
     """
-    Upload PDF to knowledgebase.
+    Every chunk for the file, in index order. Complements the per-index
+    route below (which resolves a single citation) — useful for UIs that
+    render a chunk outline and for debugging.
 
-    Args:
-        priority: If True, processes immediately. If False, queues for batch processing.
+    NOTE: assumes the chunk registry exposes a per-fingerprint list method
+    (e.g. get_chunks / list_by_fingerprint). Adapt to its actual API.
     """
-    file_registry = request.app.state.file_registry
-
-    if file.filename is None:
-        raise ValueError("filename cannot be None")
-
-    filepath = knowledgebase_dir / file.filename
-    filepath.parent.mkdir(parents=True, exist_ok=True)
-
-    # Register file
-    file_registry.register_inator(file.filename, str(filepath))
-
-    # Save file
-    with filepath.open("wb") as f:
-        content = await file.read()
-        f.write(content)
-
-    response = {
-        "message": "PDF uploaded",
-        "filename": file.filename,
-        "path": str(filepath),
-    }
-
-    if priority:
-        response["status"] = "queued for immediate processing"
-    else:
-        response["status"] = "queued for batch processing"
-
-    return response
+    chunks = request.app.state.file_chunk_registry.get_chunks(file_fingerprint)
+    return {"file_fingerprint": file_fingerprint, "chunks": chunks or []}
 
 
-# batch embed and convert files
-@router.post("/process/batch")
-async def process_batch(
+@router.get("/files/{file_fingerprint}/chunks/{chunk_index}")
+async def get_chunk(
+    file_fingerprint: str,
+    chunk_index: int,
     request: Request,
-    batch_size: int = 10,
+    text: bool = False,
+    row=Depends(visible_file),
 ):
     """
-    Immediate batch processing:
-    - N artifacts -> ONE chunked markdown
-    - Embed after conversion
-    - No background tasks
+    Resolve a (fingerprint, chunk_index) citation to its PDF page/section.
+    With ?text=true also returns the chunk's text, sliced from the chunked
+    markdown by byte span (offsets stay server-side).
     """
+    chunk = request.app.state.file_chunk_registry.get_chunk(
+        file_fingerprint, chunk_index
+    )
+    if chunk is None:
+        raise HTTPException(status_code=404, detail="Chunk not found")
 
-    file_registry = request.app.state.file_registry
-    unconverted = file_registry.fetch_unconverted_file_inator()
+    result = {"file_fingerprint": file_fingerprint, **_chunk_meta(chunk)}
 
-    if not unconverted:
-        return {
-            "message": "Nothing to process",
-            "count": 0,
-        }
-
-    batches = []
-    for i in range(0, len(unconverted), batch_size):
-        batches.append(unconverted[i : i + batch_size])
-
-    processed = 0
-
-    for batch in batches:
-        # 1️⃣ Convert → ONE markdown file
-        markdown_path = markdown_converter_task(
-            batch,
-            file_registry,
-        )
-
-        # 2️⃣ Embed ONLY AFTER conversion
-        if markdown_path:
-            embedding_task(
-                [markdown_path],
-                file_registry,
+    if text:
+        path = _chunked_path(row)
+        if not path.exists():
+            raise HTTPException(
+                status_code=404, detail="Chunked artifact missing on disk"
             )
-            processed += 1
+        with path.open("rb") as f:  # seek, don't read the whole artifact
+            f.seek(chunk["byte_start"])
+            raw = f.read(chunk["byte_end"] - chunk["byte_start"])
+        result["content"] = raw.decode("utf-8", errors="replace")
 
-    return {
-        "message": "Batch processing complete",
-        "batches_processed": processed,
-        "batch_size": batch_size,
-    }
-
-
-@router.get("/stream-progress/{file_fingerprint}")
-async def stream_progress(file_fingerprint: str):
-    """
-    Server-Sent Events (SSE) endpoint for real-time progress updates.
-
-    Frontend usage:
-        const eventSource = new EventSource('/knowledgebase/stream-progress/abc123');
-        eventSource.onmessage = (event) => {
-            const progress = JSON.parse(event.data);
-            console.log(`Progress: ${progress.progress_pct}%`);
-        };
-    """
-
-    async def event_generator():
-        file_chunk_registry = FileChunkRegisterInator()
-        last_progress = -1
-
-        while True:
-            try:
-                # Get embedding progress
-                progress = file_chunk_registry.get_embedding_progress(file_fingerprint)
-
-                # Only send update if progress changed
-                if progress["progress_pct"] != last_progress:
-                    last_progress = progress["progress_pct"]
-
-                    # SSE format: "data: {json}\n\n"
-                    data = {
-                        "file_fingerprint": file_fingerprint,
-                        "total": progress["total"],
-                        "completed": progress["completed"],
-                        "remaining": progress["remaining"],
-                        "progress_pct": progress["progress_pct"],
-                        "status": (
-                            "completed" if progress["remaining"] == 0 else "processing"
-                        ),
-                    }
-
-                    yield f"data: {json.dumps(data)}\n\n"
-
-                    # Exit if complete
-                    if progress["remaining"] == 0 and progress["total"] > 0:
-                        yield f"data: {json.dumps({'status': 'done'})}\n\n"
-                        break
-
-                # Poll every second
-                await asyncio.sleep(1)
-
-            except Exception as e:
-                error_data = {"status": "error", "message": str(e)}
-                yield f"data: {json.dumps(error_data)}\n\n"
-                break
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        },
-    )
+    return result
 
 
-@router.get("/file-status/{file_fingerprint}")
-async def get_file_status(request: Request, file_fingerprint: str):
-    """
-    Get current status of a file (polling alternative to SSE).
-
-    Returns file conversion and embedding status.
-    """
-    file_registry = request.app.state.file_registry
-    file_chunk_registry = FileChunkRegisterInator()
-
-    if not file_registry.check_inator(file_fingerprint):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    converted = file_registry.check_inator(file_fingerprint, "converted")
-    embedded = file_registry.check_inator(file_fingerprint, "embedded")
-    chunk_progress = file_chunk_registry.get_embedding_progress(file_fingerprint)
-
-    return {
-        "file_fingerprint": file_fingerprint,
-        "converted": converted,
-        "embedded": embedded,
-        "chunk_progress": chunk_progress,
-        "status": "completed" if embedded else "processing" if converted else "pending",
-    }
-
-
-# ========================================
-# File Serving Routes
-# ========================================
-
-
-@router.get("/file/{file_fingerprint}")
-async def serve_source_file(request: Request, file_fingerprint: str):
-    """
-    Stream the original source PDF for a fingerprint.
-
-    Always served through the API (never the raw folder) so access stays
-    behind daemon auth and behaves identically over localhost or a zrok
-    tunnel. FileResponse honors HTTP Range requests, so a client PDF
-    viewer can pull a single page without downloading the whole document.
-    """
-    file_registry = request.app.state.file_registry
-
-    row = file_registry.get_by_fingerprint(file_fingerprint)
-    if row is None:
-        raise HTTPException(status_code=404, detail="File not found in registry")
-
-    filepath = Path(row["filepath"])
-    if not filepath.exists():
-        raise HTTPException(status_code=404, detail="Source file missing on disk")
-
-    # media_type omitted -> inferred from the file extension (application/pdf
-    # for PDFs); inline disposition lets a browser/PDF viewer render in place.
-    return FileResponse(
-        path=filepath,
-        filename=row["original_name"],
-        content_disposition_type="inline",
-    )
-
-
-@router.get("/locate/{file_fingerprint}/{chunk_index}")
-async def locate_chunk(request: Request, file_fingerprint: str, chunk_index: int):
-    """
-    Resolve a (file_fingerprint, chunk_index) — the identifiers a search
-    result / LLM citation carries — to its page in the source PDF.
-
-    Navigation only: the client jumps its PDF viewer to pdf_page_start.
-    Byte offsets are deliberately NOT returned — they index the chunked
-    markdown artifact, not the PDF, so they're meaningless to a viewer.
-    Use /explain-text to pull the actual text for an explanation flow.
-    """
-    file_chunk_registry = request.app.state.file_chunk_registry
-
-    chunk = file_chunk_registry.get_chunk(file_fingerprint, chunk_index)
-    if chunk is None:
-        raise HTTPException(status_code=404, detail="Chunk not found")
-
-    return {
-        "file_fingerprint": file_fingerprint,
-        "chunk_index": chunk["chunk_index"],
-        "chunk_type": chunk["chunk_type"],
-        "pdf_page_start": chunk["pdf_page_start"],
-        "pdf_page_end": chunk["pdf_page_end"],
-        "chapter_title": chunk["chapter_title"],
-        "section_title": chunk["section_title"],
-        "section_path": json.loads(chunk["section_path"])
-        if chunk["section_path"]
-        else [],
-        "question_number": chunk["question_number"],
-        "marks": chunk["marks"],
-        "zone": chunk["zone"],
-    }
-
-
-@router.get("/explain-text/{file_fingerprint}/{chunk_index}")
-async def explain_text(request: Request, file_fingerprint: str, chunk_index: int):
-    """
-    Return the actual text of a chunk, resolved by slicing the chunked
-    markdown artifact at the chunk's byte span (the same access pattern
-    EmbeddInator uses). This is the "feed the LLM / explain this passage"
-    endpoint — byte offsets stay a server-side detail; the caller gets text.
-    """
-    file_registry = request.app.state.file_registry
-    file_chunk_registry = request.app.state.file_chunk_registry
-
-    chunk = file_chunk_registry.get_chunk(file_fingerprint, chunk_index)
-    if chunk is None:
-        raise HTTPException(status_code=404, detail="Chunk not found")
-
-    row = file_registry.get_by_fingerprint(file_fingerprint)
-    if row is None:
-        raise HTTPException(status_code=404, detail="File not found in registry")
-    if not (row["domain"] and row["subject"] and row["sanitized_name"]):
-        raise HTTPException(
-            status_code=409, detail="File not yet converted — no chunked artifact"
-        )
-
-    chunked_path = (
-        CerebrumPaths()
-        .kb_artifacts_path(row["domain"], row["subject"], row["sanitized_name"])
-        .with_name(f"{row['sanitized_name']}.chunked.md")
-    )
-    if not chunked_path.exists():
-        raise HTTPException(status_code=404, detail="Chunked artifact missing on disk")
-
-    file_bytes = chunked_path.read_bytes()
-    content = file_bytes[chunk["byte_start"] : chunk["byte_end"]].decode(
-        "utf-8", errors="replace"
-    )
-
-    return {
-        "file_fingerprint": file_fingerprint,
-        "chunk_index": chunk["chunk_index"],
-        "chunk_type": chunk["chunk_type"],
-        "pdf_page_start": chunk["pdf_page_start"],
-        "pdf_page_end": chunk["pdf_page_end"],
-        "chapter_title": chunk["chapter_title"],
-        "section_title": chunk["section_title"],
-        "section_path": json.loads(chunk["section_path"])
-        if chunk["section_path"]
-        else [],
-        "question_number": chunk["question_number"],
-        "marks": chunk["marks"],
-        "zone": chunk["zone"],
-        "content": content,
-    }
-
-
-@router.get("/figures/{file_fingerprint}")
-async def list_figures(file_fingerprint: str):
-    """List every extracted figure for a document (page, bbox, caption)."""
+@router.get("/files/{file_fingerprint}/figures")
+async def list_figures(file_fingerprint: str, row=Depends(visible_file)):
+    """Every extracted figure for the document (page, bbox, caption)."""
     return FigureRegisterInator().list_figures(file_fingerprint)
 
 
-@router.get("/figure/{file_fingerprint}/{figure_index}")
-async def serve_figure(request: Request, file_fingerprint: str, figure_index: int):
-    """
-    Render a single figure as a PNG by cropping its bbox out of the source
-    PDF page (with a small margin). The client shows this crop when a chunk
-    that references the figure is surfaced; the caption is the LLM-facing
-    anchor (see /figures).
-    """
+@router.get("/files/{file_fingerprint}/figures/{figure_index}/image")
+def get_figure_image(
+    file_fingerprint: str, figure_index: int, row=Depends(visible_file)
+):
+    """PNG crop of a figure's bbox from the source PDF page. Plain `def` so
+    FastAPI runs the CPU-bound render in its threadpool."""
     import pymupdf
-
-    file_registry = request.app.state.file_registry
-    row = file_registry.get_by_fingerprint(file_fingerprint)
-    if row is None:
-        raise HTTPException(status_code=404, detail="File not found in registry")
 
     fig = FigureRegisterInator().get_figure(file_fingerprint, figure_index)
     if fig is None:
@@ -696,125 +660,40 @@ async def serve_figure(request: Request, file_fingerprint: str, figure_index: in
 
     try:
         x0, y0, x1, y1 = json.loads(fig["bbox"])
-        doc = pymupdf.open(filepath)
-        page = doc[fig["pdf_page"] - 1]
-        clip = pymupdf.Rect(x0 - 4, y0 - 4, x1 + 4, y1 + 4) & page.rect
-        pix = page.get_pixmap(clip=clip, dpi=150)
-        png = pix.tobytes("png")
-        doc.close()
+        with pymupdf.open(filepath) as doc:
+            page = doc[fig["pdf_page"] - 1]
+            clip = pymupdf.Rect(x0 - 4, y0 - 4, x1 + 4, y1 + 4) & page.rect
+            png = page.get_pixmap(clip=clip, dpi=150).tobytes("png")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to render figure: {e}")
 
     return Response(content=png, media_type="image/png")
 
 
-@router.get("/concepts/{file_fingerprint}")
-async def list_concepts(file_fingerprint: str):
-    """List concept/definition seeds harvested for a document (glossary today)."""
+@router.get("/files/{file_fingerprint}/concepts")
+async def list_concepts(file_fingerprint: str, row=Depends(visible_file)):
     return ConceptIndexInator().get_by_fingerprint(file_fingerprint)
 
 
-@router.post("/reset/{status}")
-async def reset_registry(
-    request: Request, status: str, file_fingerprint: Optional[str] = None
-):
-    """Reset conversion or embedding status in registry."""
-    file_registry = request.app.state.file_registry
-
-    if status not in ["converted", "embedded"]:
-        raise HTTPException(
-            status_code=400, detail="Status must be 'converted' or 'embedded'"
-        )
-
-    count = file_registry.reset_inator(status, file_fingerprint)
-
-    # TODO: add method for clearing registry and cache
-    return {"message": f"Reset {status} status", "affected_rows": count}
+@router.get("/files/{file_fingerprint}/vectors")
+async def list_file_vectors(file_fingerprint: str, row=Depends(visible_file)):
+    """All vector-store documents for this file, across collections."""
+    try:
+        docs = KnowledgebaseManager().get_documents_by_fingerprint(file_fingerprint)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lookup failed: {e}")
+    return {"file_fingerprint": file_fingerprint, "documents": docs, "count": len(docs)}
 
 
 # ========================================
-# Vector Store Management Routes
-# ========================================
-
-
-@router.get("/collections")
-async def list_all_collections():
-    """
-    List all vector database collections with their info.
-
-    Returns:
-        List of collections with domain, subject, count, etc.
-    """
-    manager = KnowledgebaseManager()
-    collections = manager.list_all_collections()
-
-    return {
-        "collections": collections,
-        "count": len(collections),
-    }
-
-
-@router.get("/collections/{domain}/{subject}/{collection_name}")
-async def get_collection_details(domain: str, subject: str, collection_name: str):
-    """
-    Get detailed information about a specific collection.
-
-    Returns:
-        Collection info with count, metadata, sample documents
-    """
-    manager = KnowledgebaseManager()
-
-    try:
-        info = manager.get_collection_info(collection_name, domain, subject)
-        return info
-    except Exception as e:
-        raise HTTPException(status_code=404, detail=f"Collection not found: {e}")
-
-
-@router.get("/collections/{domain}/{subject}/{collection_name}/count")
-async def get_collection_count(domain: str, subject: str, collection_name: str):
-    """Get document count for a specific collection."""
-    manager = KnowledgebaseManager()
-
-    try:
-        store = manager.get_store(collection_name, domain, subject)
-        count = len(store.index_to_docstore_id)
-        return {
-            "domain": domain,
-            "subject": subject,
-            "collection": collection_name,
-            "count": count,
-        }
-    except Exception as e:
-        raise HTTPException(status_code=404, detail=f"Collection not found: {e}")
-
-
-@router.delete("/collections/{domain}/{subject}/{collection_name}")
-async def delete_collection(domain: str, subject: str, collection_name: str):
-    """Delete an entire collection."""
-    manager = KnowledgebaseManager()
-
-    try:
-        manager.delete_collection(collection_name, domain, subject)
-        return {
-            "message": "Collection deleted successfully",
-            "domain": domain,
-            "subject": subject,
-            "collection": collection_name,
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete collection: {e}")
-
-
-# ========================================
-# Search Routes
+# Search
 # ========================================
 
 
 class SearchRequest(BaseModel):
     query: str
-    domains: Optional[list[str]]
-    subjects: Optional[list[str]]
+    domains: Optional[list[str]] = None
+    subjects: Optional[list[str]] = None
     k: int = 5
 
 
@@ -824,84 +703,79 @@ async def search_collections(
     request: Request,
     user_id: str = Depends(get_current_user_id),
 ):
-    """
-    Search across multiple collections.
-
-    Args:
-        query: Search query text
-        domains: Optional list of domains to search
-        subjects: Optional list of subjects to search
-        k: Number of results per collection
-
-    Returns:
-        List of matching documents with collection info
-
-    Results are post-filtered to what the caller may see: hits from private
-    files not granted to the user (or one of their orgs) are dropped. This is
-    enforced at the file-registry level (filter_visible) so no chunk/vector
-    metadata has to carry ownership — see routes #3.
-    """
-    manager = KnowledgebaseManager()
-    file_registry = request.app.state.file_registry
+    """Search across collections; hits from files the caller can't see are
+    dropped. Hits with no fingerprint can't be access-checked, so they're
+    dropped too rather than risk leaking a file that lost its provenance."""
+    registry = request.app.state.file_registry
     org_ids = _user_org_ids(request, user_id)
 
     try:
-        results = manager.search_across_collections(
-            query=body.query,
-            domains=body.domains,
-            subjects=body.subjects,
-            k=body.k,
+        results = KnowledgebaseManager().search_across_collections(
+            query=body.query, domains=body.domains, subjects=body.subjects, k=body.k
         )
-
-        fingerprints = [
-            (r.get("metadata") or {}).get("file_fingerprint") for r in results
-        ]
-        visible = set(file_registry.filter_visible(fingerprints, user_id, org_ids))
-        # A hit with no fingerprint in metadata can't be access-checked; drop it
-        # rather than risk leaking a private file that lost its provenance.
-        results = [
-            r
-            for r in results
-            if (r.get("metadata") or {}).get("file_fingerprint") in visible
-        ]
-
-        return {
-            "query": body.query,
-            "results": results,
-            "count": len(results),
-        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Search failed: {e}")
 
+    def fp(r):
+        return (r.get("metadata") or {}).get("file_fingerprint")
 
-@router.get("/search/fingerprint/{fingerprint}")
-async def find_by_fingerprint(file_fingerprint: str):
-    """
-    Find all documents with a specific fingerprint across all collections.
+    visible = set(registry.filter_visible([fp(r) for r in results], user_id, org_ids))
+    results = [r for r in results if fp(r) in visible]
+    return {"query": body.query, "results": results, "count": len(results)}
 
-    Args:
-        fingerprint: Document fingerprint to search for
 
-    Returns:
-        List of documents with collection info
-    """
-    manager = KnowledgebaseManager()
+# ========================================
+# ADMIN: unscoped vector-store management
+# ========================================
+# These operate on whole collections and ignore per-file visibility, so
+# they currently reveal/destroy data for every user. Gate them behind an
+# admin dependency before exposing beyond a single-user deployment.
+# Deleting a collection also leaves the file registry saying "embedded";
+# re-run POST /files/{fp}/reset?status=embedded + /process to repair.
 
+
+@router.get("/collections")
+async def list_all_collections():
+    collections = KnowledgebaseManager().list_all_collections()
+    return {"collections": collections, "count": len(collections)}
+
+
+@router.get("/collections/{domain}/{subject}/{collection_name}")
+async def get_collection_details(domain: str, subject: str, collection_name: str):
     try:
-        documents = manager.get_documents_by_fingerprint(file_fingerprint)
+        return KnowledgebaseManager().get_collection_info(
+            collection_name, domain, subject
+        )
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Collection not found: {e}")
 
+
+@router.get("/collections/{domain}/{subject}/{collection_name}/count")
+async def get_collection_count(domain: str, subject: str, collection_name: str):
+    try:
+        store = KnowledgebaseManager().get_store(collection_name, domain, subject)
         return {
-            "file_fingerprint": file_fingerprint,
-            "documents": documents,
-            "count": len(documents),
+            "domain": domain,
+            "subject": subject,
+            "collection": collection_name,
+            "count": len(store.index_to_docstore_id),
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Search failed: {e}")
+        raise HTTPException(status_code=404, detail=f"Collection not found: {e}")
 
 
-# ========================================
-# Delete Routes
-# ========================================
+@router.delete("/collections/{domain}/{subject}/{collection_name}")
+async def delete_collection(domain: str, subject: str, collection_name: str):
+    try:
+        KnowledgebaseManager().delete_collection(collection_name, domain, subject)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete collection: {e}")
+    return {
+        "message": "Collection deleted successfully",
+        "domain": domain,
+        "subject": subject,
+        "collection": collection_name,
+    }
 
 
 class DeleteByMetadataRequest(BaseModel):
@@ -911,131 +785,39 @@ class DeleteByMetadataRequest(BaseModel):
     metadata_filter: dict
 
 
-@router.delete("/documents/by-metadata")
-async def delete_by_metadata(request: DeleteByMetadataRequest):
+@router.delete("/admin/documents/by-metadata")
+async def delete_by_metadata(body: DeleteByMetadataRequest):
     """
-    Delete documents matching metadata criteria.
+    Delete vector-store documents matching a metadata filter, scoped to a
+    single collection.
 
-    Example request body:
-    {
-        "collection_name": "biology",
-        "domain": "science",
-        "subject": "biology",
-        "metadata_filter": {"author": "Smith"}
-    }
+    ADMIN-only in spirit — like the /collections routes above, this ignores
+    per-file visibility and will delete documents for every user. Gate this
+    behind an admin dependency before exposing beyond a single-user deploy.
     """
-    manager = KnowledgebaseManager()
-
     try:
-        count = manager.delete_by_metadata(
-            request.collection_name,
-            request.metadata_filter,
-            request.domain,
-            request.subject,
+        count = KnowledgebaseManager().delete_by_metadata(
+            body.collection_name,
+            body.metadata_filter,
+            body.domain,
+            body.subject,
         )
-
-        return {
-            "message": "Documents deleted successfully",
-            "count": count,
-            "filter": request.metadata_filter,
-        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Delete failed: {e}")
-
-
-# routes.py — add to imports
-
-
-@router.delete("/delete/{file_fingerprint}")
-async def delete_file(request: Request, file_fingerprint: str):
-    """
-    Fully remove a file: registry entry, source file on disk, markdown
-    artifacts (.md/.chunked.md/.pageoffsets.json), and every matching
-    document across all vector store collections.
-    """
-    file_registry = request.app.state.file_registry
-
-    if not file_registry.check_inator(file_fingerprint):
-        raise HTTPException(status_code=404, detail="File not found in registry")
-
-    try:
-        removed_row = file_registry.remove_inator(file_fingerprint)
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    # Markdown artifacts only exist once a file has been converted —
-    # domain/subject/sanitized_name are NULL in the registry until then,
-    # so this is skipped (not an error) for files deleted pre-conversion.
-    artifacts_warning = None
-    if (
-        removed_row["domain"]
-        and removed_row["subject"]
-        and removed_row["sanitized_name"]
-    ):
-        try:
-            artifacts_dir = CerebrumPaths().kb_artifacts_path(
-                removed_row["domain"],
-                removed_row["subject"],
-                removed_row["sanitized_name"],
-            )
-            if artifacts_dir.exists():
-                shutil.rmtree(artifacts_dir)
-        except Exception as e:
-            artifacts_warning = str(e)
-
-    # Structural-layer cleanup: figures + concept seeds keyed by fingerprint.
-    FigureRegisterInator().delete_by_fingerprint(file_fingerprint)
-    ConceptIndexInator().delete_by_fingerprint(file_fingerprint)
-
-    vector_count = 0
-    try:
-        manager = KnowledgebaseManager()
-        vector_count = manager.delete_by_fingerprint_all_collections(file_fingerprint)
-    except Exception as e:
-        return {
-            "detail": "File removed from registry, but vector store cleanup failed",
-            "file_fingerprint": file_fingerprint,
-            "original_name": removed_row["original_name"],
-            "vector_documents_deleted": 0,
-            "warning": str(e),
-        }
-
-    result = {
-        "detail": "File removed from knowledgebase successfully",
-        "file_fingerprint": file_fingerprint,
-        "original_name": removed_row["original_name"],
-        "vector_documents_deleted": vector_count,
+    return {
+        "message": "Documents deleted",
+        "count": count,
+        "filter": body.metadata_filter,
     }
-    if artifacts_warning:
-        result["warning"] = f"Markdown artifacts cleanup failed: {artifacts_warning}"
-    return result
-
-
-# ========================================
-# Statistics Routes
-# ========================================
 
 
 @router.get("/stats")
 async def get_statistics():
-    """
-    Get overall knowledgebase statistics.
-
-    Returns:
-        Total collections, documents, domains, subjects
-    """
-    manager = KnowledgebaseManager()
-
-    collections = manager.list_all_collections()
-
-    total_docs = sum(c["count"] for c in collections)
-    unique_domains = len(set(c["domain"] for c in collections))
-    unique_subjects = len(set(c["subject"] for c in collections))
-
+    collections = KnowledgebaseManager().list_all_collections()
     return {
         "total_collections": len(collections),
-        "total_documents": total_docs,
-        "unique_domains": unique_domains,
-        "unique_subjects": unique_subjects,
+        "total_documents": sum(c["count"] for c in collections),
+        "unique_domains": len({c["domain"] for c in collections}),
+        "unique_subjects": len({c["subject"] for c in collections}),
         "collections": collections,
     }

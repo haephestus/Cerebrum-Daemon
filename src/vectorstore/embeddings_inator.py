@@ -28,7 +28,7 @@ from cerebrum_core.user_inator import ConfigManager
 _CLIENTS: dict[str, OllamaEmbeddings] = {}
 
 
-def resolve_embedding_model(model: Optional[str] = None) -> str:
+def resolve_embedding_model(model: str | None = None) -> str:
     """Return the embedding model to use: the explicit argument if given,
     else the configured one. Raises if neither is available so callers fail
     loudly at construction rather than at first embed()."""
@@ -40,7 +40,7 @@ def resolve_embedding_model(model: Optional[str] = None) -> str:
     return configured
 
 
-def get_embeddings(model: Optional[str] = None) -> OllamaEmbeddings:
+def get_embeddings(model: str | None = None) -> OllamaEmbeddings:
     """Shared OllamaEmbeddings for `model` (or the configured default)."""
     resolved = resolve_embedding_model(model)
     client = _CLIENTS.get(resolved)

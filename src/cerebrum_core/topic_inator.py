@@ -23,7 +23,7 @@ from typing import Optional
 _WS = re.compile(r"\s+")
 
 
-def normalize_topic(topic: Optional[str]) -> Optional[str]:
+def normalize_topic(topic: str | None) -> str | None:
     """Trim, collapse internal whitespace, and NFKC-normalise a topic.
     Returns None/empty unchanged so callers can pass optional topics through.
     This is the canonical *display* form — case is preserved."""
@@ -33,7 +33,7 @@ def normalize_topic(topic: Optional[str]) -> Optional[str]:
     return _WS.sub(" ", normalised)
 
 
-def topic_slug(topic: Optional[str]) -> Optional[str]:
+def topic_slug(topic: str | None) -> str | None:
     """The canonical *identity* key for a topic: normalize_topic() plus
     casefold, so "CRISPR Gene Drive", "crispr gene drive", and
     "CRISPR  Gene  Drive " all map to one slug (and therefore one topic

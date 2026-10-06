@@ -32,7 +32,7 @@ class NotesMixin:
     # -----------------------------------------------------------------------
 
     def register_inator(
-        self, note_id: str, user_id: str, bubble_id: Optional[str], filepath: str
+        self, note_id: str, user_id: str, bubble_id: str | None, filepath: str
     ):
         with self._lock:
             conn = self._get_conn()
@@ -71,8 +71,8 @@ class NotesMixin:
     def mark_analysed_inator(
         self,
         note_id: str,
-        domain: Optional[str] = "",
-        subject: Optional[str] = "",
+        domain: str | None = "",
+        subject: str | None = "",
     ):
         with self._lock:
             conn = self._get_conn()
@@ -96,7 +96,7 @@ class NotesMixin:
                 conn.close()
 
     def mark_analysis_status(
-        self, note_id: str, status: str, error: Optional[str] = None
+        self, note_id: str, status: str, error: str | None = None
     ) -> None:
         VALID = {"not_started", "pending", "running", "done", "failed"}
         if status not in VALID:
@@ -121,7 +121,7 @@ class NotesMixin:
             finally:
                 conn.close()
 
-    def get_analysis_status(self, note_id: str) -> Optional[dict]:
+    def get_analysis_status(self, note_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute(
@@ -132,7 +132,7 @@ class NotesMixin:
             conn.close()
         return dict(row) if row else None
 
-    def fetch_uncached_notes_inator(self, user_id: Optional[str] = None):
+    def fetch_uncached_notes_inator(self, user_id: str | None = None):
         """If user_id is given, only that user's uncached notes are
         returned; otherwise every uncached note (e.g. for a background
         ingestion worker that runs across all users)."""
@@ -151,7 +151,7 @@ class NotesMixin:
             conn.close()
         return [dict(r) for r in rows]
 
-    def fetch_unanalysed_notes_inator(self, user_id: Optional[str] = None):
+    def fetch_unanalysed_notes_inator(self, user_id: str | None = None):
         """If user_id is given, only that user's unanalysed notes are
         returned; otherwise every unanalysed note across all users."""
         conn = self._get_conn()
@@ -193,7 +193,7 @@ class NotesMixin:
             conn.close()
         return bool(result and (result[0] if field else True))
 
-    def show_all_inator(self, user_id: Optional[str] = None):
+    def show_all_inator(self, user_id: str | None = None):
         """If user_id is given, only that user's notes are returned;
         otherwise every note (admin/debug use)."""
         conn = self._get_conn()
@@ -235,7 +235,7 @@ class NotesMixin:
         if path.exists():
             path.unlink()
 
-    def reset_inator(self, status: str, note_id: Optional[str] = None):
+    def reset_inator(self, status: str, note_id: str | None = None):
         VALID_COLUMNS = {"cached", "analysed"}
         if status not in VALID_COLUMNS:
             raise ValueError("Invalid status field")
@@ -270,17 +270,17 @@ class NotesMixin:
         note_id: str,
         user_id: str,
         content: str,
-        bubble_id: Optional[str] = None,
-        domain: Optional[str] = None,
-        subject: Optional[str] = None,
-        topic: Optional[str] = None,
-        tags: Optional[list] = None,
+        bubble_id: str | None = None,
+        domain: str | None = None,
+        subject: str | None = None,
+        topic: str | None = None,
+        tags: list | None = None,
     ):
         # Resolve the topic to its entity (id + canonical name) BEFORE taking
         # the write lock — resolve_topic takes the same non-reentrant lock, so
         # calling it inside the block below would deadlock. This both dedupes
         # spelling variants (via slug) and gives the note a stable topic_id.
-        topic_id: Optional[str] = None
+        topic_id: str | None = None
         if topic:
             resolved = self.resolve_topic(user_id, topic)
             if resolved:
@@ -320,7 +320,7 @@ class NotesMixin:
             finally:
                 conn.close()
 
-    def get_note(self, note_id: str) -> Optional[dict]:
+    def get_note(self, note_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute(
@@ -330,7 +330,7 @@ class NotesMixin:
             conn.close()
         return dict(row) if row else None
 
-    def assign_note_topic(self, note_id: str, topic: str) -> Optional[dict]:
+    def assign_note_topic(self, note_id: str, topic: str) -> dict | None:
         """Set a note's topic from the analysis result.
 
         This is where topics actually enter the system: a note is registered

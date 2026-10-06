@@ -2,7 +2,6 @@ import hashlib
 import json
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
 
 from langchain_core.documents import Document
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
@@ -15,8 +14,8 @@ class Subtopic(BaseModel):
 
 class Topic(BaseModel):
     name: str
-    subtopics: List[Subtopic] = []
-    description: Optional[str] = None
+    subtopics: list[Subtopic] = []
+    description: str | None = None
 
     def add_subtopic(self, subtopic_name: str, description: str):
         subtopic = Subtopic(name=subtopic_name, description=description)
@@ -27,7 +26,7 @@ class Topic(BaseModel):
 class Subject(BaseModel):
     name: str
     description: str
-    topics: List[Topic] = []
+    topics: list[Topic] = []
 
     def add_topic(self, topic_name: str, description: str):
         topic = Topic(name=topic_name, description=description)
@@ -38,7 +37,7 @@ class Subject(BaseModel):
 class Domain(BaseModel):
     name: str
     description: str
-    subjects: List[Subject] = []
+    subjects: list[Subject] = []
 
     def add_subject(self, subject_name: str, description: str):
         subject = Subject(name=subject_name, description=description)
@@ -49,7 +48,7 @@ class Domain(BaseModel):
 class KnowledgeBase(BaseModel):
     name: str
     description: str
-    domains: List[Domain] = []
+    domains: list[Domain] = []
 
     def add_domain(self, domain_name: str, description: str):
         domain = Domain(name=domain_name, description=description)
@@ -72,9 +71,9 @@ class User(BaseModel):
 
 
 class ModelConfig(BaseModel):
-    chat_model: Optional[str] = None
-    embedding_model: Optional[str] = None
-    cloud_model: Optional[str] = None
+    chat_model: str | None = None
+    embedding_model: str | None = None
+    cloud_model: str | None = None
 
 
 class OllamaConfig(BaseModel):
@@ -97,15 +96,15 @@ class UserConfig(BaseModel):
 
 class Subquery(BaseModel):
     text: str
-    domain: Optional[str] = None
-    subject: Optional[str] = None
+    domain: str | None = None
+    subject: str | None = None
 
 
 class TranslatedQuery(BaseModel):
     rewritten: str
-    domain: Optional[str | List[str]] = None
-    subject: Optional[str | List[str]] = None
-    subqueries: List[Subquery]
+    domain: list[str] | str = ""
+    subject: str | list[str] = ""
+    subqueries: list[Subquery]
 
 
 # Document types the ingestion router dispatches on. `unknown` is the safe
@@ -142,8 +141,8 @@ class FileMetadata(BaseModel):
     title: str
     domain: str
     subject: str
-    authors: str | List[str]
-    keywords: str | List[str]
+    authors: str | list[str]
+    keywords: str | list[str]
     doc_type: str = "unknown"
 
     @field_validator("doc_type", mode="before")
@@ -164,13 +163,13 @@ class Chunk(BaseModel):
 #                                                                           #
 #                          MODELS FOR NOTES                                 #
 #                                                                           #
-#############################################################################
+############################################################################
 
 
 class ContentDiff(BaseModel):
     version: float
     ts: datetime
-    ops: List[Dict[str, Any]]
+    ops: list[dict]
 
 
 class InkDiffOp(str, Enum):
@@ -182,14 +181,14 @@ class InkDiffOp(str, Enum):
 class InkDiff(BaseModel):
     version: float
     ts: datetime
-    ops: List[Dict[str, Any]]
+    ops: list[dict]
 
 
 class PageHistory(BaseModel):
     """A page's diff journals — the on-disk `history.json` sidecar."""
 
-    content: List[ContentDiff] = Field(default_factory=list)
-    ink: List[InkDiff] = Field(default_factory=list)
+    content: list[ContentDiff] = Field(default_factory=list)
+    ink: list[InkDiff] = Field(default_factory=list)
 
 
 class PageManifest(BaseModel):
@@ -204,7 +203,7 @@ class PageManifest(BaseModel):
     content_version: float = 0
     ink_hash: str = ""
     ink_version: float = 0
-    version_vector: Dict[str, int] = Field(default_factory=dict)
+    version_vector: dict[str, int] = Field(default_factory=dict)
     last_modified: datetime = Field(default_factory=lambda: datetime.now())
 
 
@@ -223,8 +222,8 @@ class Page(BaseModel):
     page_id: str
     # Display order. Mirrored into the note manifest's page_order hashtable.
     page_index: int = 0
-    document: Dict[str, Any] = Field(default_factory=dict)
-    ink: List[Dict[str, Any]] = Field(default_factory=list)
+    document: dict = Field(default_factory=dict)
+    ink: list[dict] = Field(default_factory=list)
     history: PageHistory = Field(default_factory=PageHistory)
     metadata: PageManifest = Field(default_factory=PageManifest)
 
@@ -246,20 +245,25 @@ class NoteManifest(BaseModel):
     # Sync-ready (gap 1): per-replica logical clocks {replica_id: counter}. A
     # writer bumps only its own slot; the merge engine compares vectors to tell
     # "newer" from "concurrent".
-    version_vector: Dict[str, int] = Field(default_factory=dict)
+    version_vector: dict[str, int] = Field(default_factory=dict)
     last_modified: datetime = Field(default_factory=lambda: datetime.now())
     # Note-level analysis overview (set by write_note_overview); preserved across
     # plain saves since it's not part of what a writer sends.
-    overview: Optional[Dict[str, Any]] = None
+    overview: dict = Field(default_factory=dict)
     # page_id -> display index. The single source of truth for page order.
-    page_order: Dict[str, int] = Field(default_factory=dict)
+    page_order: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("overview", mode="before")
+    @classmethod
+    def _overview_none_to_empty(cls, v):
+        return {} if v is None else v
 
 
 # WARN: this is the note storage model — pages are disk-truth, everything else
 # derives from them. `manifest` mirrors the note folder's manifest.json.
 class Note(BaseModel):
     manifest: NoteManifest = Field(default_factory=NoteManifest)
-    pages: List[Page] = Field(default_factory=list)
+    pages: list[Page] = Field(default_factory=list)
 
     # Note-level scalars surfaced at the TOP LEVEL of the serialized note (not
     # just under `manifest`) — `computed_field` so they appear in responses. This
@@ -294,7 +298,7 @@ class Note(BaseModel):
 
     @computed_field
     @property
-    def content(self) -> Dict[str, Any]:
+    def content(self) -> dict:
         """Compat mirror of the FIRST page as the old `{"document": {...}}`
         wrapper, so a client still reading `note.content.document` keeps working
         while it migrates to `pages`. Always a valid document (with `children`)
@@ -312,7 +316,7 @@ class Note(BaseModel):
 
     @computed_field
     @property
-    def ink(self) -> List[Dict[str, Any]]:
+    def ink(self) -> list[dict]:
         """Compat mirror of the first page's ink (never null)."""
         ordered = sorted(self.pages, key=lambda p: p.page_index)
         return ordered[0].ink if ordered else []
@@ -334,10 +338,10 @@ class NoteInput(BaseModel):
     title: str
     note_id: str = ""
     bubble_id: str = ""
-    pages: List[Page] = Field(default_factory=list)
+    pages: list[Page] = Field(default_factory=list)
     # Legacy flat body (ignored when `pages` is provided).
-    content: Optional[Dict[str, Any]] = None
-    ink: List[Dict[str, Any]] = Field(default_factory=list)
+    content: dict = {}
+    ink: list[dict] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _synth_pages_from_legacy(self):
@@ -375,8 +379,8 @@ class CreateStudyBubble(BaseModel):
     name: str
     user_id: str = ""
     description: str = ""
-    domains: List[str] = Field(default_factory=list)
-    user_goals: List[str] = Field(default_factory=list)
+    domains: list[str] = Field(default_factory=list)
+    user_goals: list[str] = Field(default_factory=list)
 
 
 class StudyBubble(CreateStudyBubble):
@@ -384,11 +388,28 @@ class StudyBubble(CreateStudyBubble):
     created_at: datetime
 
 
+class StudyBubbleWithCount(StudyBubble):
+    """A study bubble as returned by list/get — includes the daemon-computed
+    note count so the client grid shows server truth, not stale local caches."""
+
+    note_count: int = 0
+
+
+class UpdateStudyBubble(BaseModel):
+    """Partial update for a study bubble. Every field is optional; omitted
+    fields are left unchanged. `user_id` and `id` can never be changed."""
+
+    name: str | None = None
+    description: str | None = None
+    domains: list[str] | None = None
+    user_goals: list[str] | None = None
+
+
 class CreateResearchProject(BaseModel):
     name: str
     description: str = ""
-    domains: List[str] = Field(default_factory=list)
-    user_goals: List[str] = Field(default_factory=list)
+    domains: list[str] = Field(default_factory=list)
+    user_goals: list[str] = Field(default_factory=list)
 
 
 class ResearchProject(CreateResearchProject):
@@ -421,7 +442,7 @@ class _AnalysedChunks(BaseModel):
 class CachedChunkAnalysis(BaseModel):
     bubble_id: str
     note_id: str
-    analyses: List[_AnalysedChunks]
+    analyses: list[_AnalysedChunks]
 
 
 class ArchivedNoteContent(BaseModel):
@@ -432,7 +453,7 @@ class ArchivedNoteContent(BaseModel):
 class ArchivedNote(BaseModel):
     note_id: str
     note_name: str
-    versions: List[ArchivedNoteContent]
+    versions: list[ArchivedNoteContent]
 
 
 # ---------------------------CACHE MODELS---------------------------

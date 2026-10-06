@@ -2,12 +2,17 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from langchain_community.vectorstores import FAISS
 from langchain_ollama import OllamaEmbeddings
 
 from cerebrum_core.user_inator import ConfigManager
+from common.file_util_inator import CerebrumPaths
+from database.concept_index_inator import ConceptIndexInator, concept_slug
+from database.figure_registry_inator import FigureRegisterInator
+from database.file_chunk_registry_inator import FileChunkRegisterInator
+from notes.markdown_handler_inator import MarkdownChunker
 from vectorstore.embeddings_inator import get_embeddings
 from vectorstore.faiss_store_inator import (
     delete_by_metadata as _shared_delete_by_metadata,
@@ -15,16 +20,6 @@ from vectorstore.faiss_store_inator import (
 from vectorstore.faiss_store_inator import delete_store as _shared_delete_store
 from vectorstore.faiss_store_inator import get_or_create_store, iter_docs
 from vectorstore.faiss_store_inator import save_store as _shared_save_store
-from common.file_util_inator import CerebrumPaths
-from notes.markdown_handler_inator import MarkdownChunker
-from database.file_chunk_registry_inator import (
-    FileChunkRegisterInator,
-)
-from database.concept_index_inator import (
-    ConceptIndexInator,
-    concept_slug,
-)
-from database.figure_registry_inator import FigureRegisterInator
 
 os.makedirs("./logs", exist_ok=True)
 logging.basicConfig(
@@ -84,7 +79,7 @@ class KnowledgebaseManager:
     def save_store(self, store: FAISS, domain: str, subject: str) -> None:
         _shared_save_store(store, self._path(domain, subject))
 
-    def list_all_collections(self) -> List[Dict[str, Any]]:
+    def list_all_collections(self) -> list[dict[str, Any]]:
         collections = []
         archives_root = Path(self.archives_path)
 
@@ -125,7 +120,7 @@ class KnowledgebaseManager:
         collection_name: str,
         domain: str = "default",
         subject: str = "default",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         store = self.get_store(collection_name, domain, subject)
 
         try:
@@ -167,10 +162,10 @@ class KnowledgebaseManager:
     def search_across_collections(
         self,
         query: str,
-        domains: Optional[List[str]] = None,
-        subjects: Optional[List[str]] = None,
+        domains: list[str] | None = None,
+        subjects: list[str] | None = None,
         k: int = 5,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         all_collections = self.list_all_collections()
         results = []
 
@@ -217,7 +212,7 @@ class KnowledgebaseManager:
     def delete_by_metadata(
         self,
         collection_name: str,
-        metadata_filter: Dict[str, Any],
+        metadata_filter: dict[str, Any],
         domain: str = "default",
         subject: str = "default",
     ) -> int:
@@ -231,7 +226,7 @@ class KnowledgebaseManager:
             logger.info("No documents matched the filter")
         return count
 
-    def get_documents_by_fingerprint(self, fingerprint: str) -> List[Dict[str, Any]]:
+    def get_documents_by_fingerprint(self, fingerprint: str) -> list[dict[str, Any]]:
         all_collections = self.list_all_collections()
         documents = []
 
@@ -300,7 +295,7 @@ class FileMarkdownChunker(MarkdownChunker):
         self,
         markdown_path: Path,
         file_fingerprint: str,
-        doc_type: Optional[str] = None,
+        doc_type: str | None = None,
     ) -> Path:
         markdown_text = markdown_path.read_text(encoding="utf-8")
 

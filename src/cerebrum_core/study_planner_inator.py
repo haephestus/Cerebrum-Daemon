@@ -16,12 +16,9 @@ from typing import Optional
 
 from agents.rose import RosePrompts
 from cerebrum_core.constants import STUDY_PLAN_SCHEMA
-from database.planner import StudyPlanRegisterInator
 from cerebrum_core.user_inator import ConfigManager, should_use_cloud
-from common.ollama_compat.invoker_inator import (
-    ollama_cloud_call,
-    ollama_local_call2,
-)
+from common.ollama_compat.invoker_inator import ollama_cloud_call, ollama_local_call2
+from database.planner import StudyPlanRegisterInator
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +53,8 @@ def generate_study_plan(
     user_id: str,
     user_profile: dict,
     target_role: str,
-    context: Optional[str] = None,
-    historical_plan_id: Optional[str] = None,
+    context: str | None = None,
+    historical_plan_id: str | None = None,
 ) -> dict:
     """
     Canonical study-plan generation entrypoint — the only path that should
@@ -118,6 +115,11 @@ def mark_phase_complete(plan_id: str, phase_id: int) -> None:
 def mark_metric_achieved(metric_row_id: int) -> None:
     registry = StudyPlanRegisterInator()
     registry.mark_metric_achieved_inator(metric_row_id)
+
+
+def update_status(plan_id: str, status: str) -> None:
+    registry = StudyPlanRegisterInator()
+    registry.mark_status_inator(plan_id, status)
 
 
 def fetch_review_queue(grace_days: int = 14) -> list[dict]:

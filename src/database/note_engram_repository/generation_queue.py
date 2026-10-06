@@ -23,8 +23,8 @@ class GenerationQueueMixin:
         trigger: str,
         target_cognitive_level: int,
         target_type: str,
-        trigger_ref: Optional[str] = None,
-        instructions: Optional[str] = None,
+        trigger_ref: str | None = None,
+        instructions: str | None = None,
     ) -> None:
         conn = self._get_conn()
         try:

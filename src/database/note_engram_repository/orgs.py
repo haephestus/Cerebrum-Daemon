@@ -43,7 +43,7 @@ class OrgsMixin:
             finally:
                 conn.close()
 
-    def get_org(self, org_id: str) -> Optional[dict]:
+    def get_org(self, org_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute("SELECT * FROM orgs WHERE id = ?", (org_id,)).fetchone()
@@ -111,7 +111,7 @@ class OrgsMixin:
             conn.close()
         return [r[0] for r in rows]
 
-    def get_member_role(self, org_id: str, user_id: str) -> Optional[str]:
+    def get_member_role(self, org_id: str, user_id: str) -> str | None:
         conn = self._get_conn()
         try:
             row = conn.execute(

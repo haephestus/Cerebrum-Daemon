@@ -15,25 +15,21 @@ from api import (
     routes_study_plan,
     routes_suggested_reading,
     routes_sync,
-    routes_test,
     routes_user,
 )
 from api.auth.daemon_auth_inator import get_or_create_daemon_key
-from common.deploy_config_inator import is_local
 from api.middleware.daemon_auth_middleware import DaemonAuthMiddleware
+from cerebrum_core.engrams.grading.worker import SQLiteWorkerLoop, run_worker
+from cerebrum_core.learning_center_inator import run_generation_queue_worker
+from cerebrum_core.user_inator import ConfigManager
+from common.file_util_inator import CerebrumPaths
+from common.ollama_compat.ollama_parser_inator import OllamaManifestGenerator
 from database.file_chunk_registry_inator import FileChunkRegisterInator
 from database.file_registry_inator import FileRegisterInator
 from database.note_chunk_registry_inator import NoteChunkRegisterInator
 from database.note_engram_repository import NoteEngramRepository
 from database.planner import StudyPlanRegisterInator
-from cerebrum_core.engrams.grading.worker import SQLiteWorkerLoop, run_worker
-from cerebrum_core.learning_center_inator import run_generation_queue_worker
-from cerebrum_core.user_inator import ConfigManager
 from notes.chunking_queue_inator import file_processing_queue
-from common.file_util_inator import CerebrumPaths
-from common.ollama_compat.ollama_parser_inator import (
-    OllamaManifestGenerator,
-)
 
 config_manager = ConfigManager()
 logging.getLogger("watchfiles.main").setLevel(logging.WARNING)
@@ -60,6 +56,8 @@ def _sync_manifest_worker():
                 json.dump(manifest_data, f, indent=4)
 
             print(f" Success! Master manifest baked to disk at: {manifest_path}")
+        except OSError as e:
+            print(f"System Error: Failed to write manifest file to disk; {e}")
         except Exception as e:
             print(f" Failed to auto-generate models manifest on daemon boot: {e}")
     else:
@@ -96,7 +94,6 @@ async def lifespan(app: FastAPI):
     app.include_router(routes_bubble.bubble_router)
     # app.include_router(routes_projects.project_router)
     app.include_router(routes_learning_center.router_learn)
-    app.include_router(routes_test.router_test)
     app.include_router(routes_study_plan.router_study_plan)
     app.include_router(routes_suggested_reading.router_suggested_reading)
     app.include_router(routes_sync.router_sync)
@@ -107,24 +104,23 @@ async def lifespan(app: FastAPI):
     # service. Gating them here also keeps cold-boot within Leapcell's ~10s
     # budget, since we don't spin up drain loops on the request path.
     queue_task = grading_task = None
-    if is_local():
-        file_processing_queue.start()
-        queue_task = asyncio.create_task(
-            run_generation_queue_worker(app.state.note_registry)
+    file_processing_queue.start()
+    queue_task = asyncio.create_task(
+        run_generation_queue_worker(app.state.note_registry)
+    )
+    # Grading worker: drains grading_jobs (long_question + short_question).
+    # vector_store/embedder are None — note-grading context comes from the
+    # concrete cached->KB retriever (grading.context_retrieval), and the
+    # answer-embedding/regression path is gated off until a concrete answer
+    # vector store is supplied. use_cloud=None defers to should_use_cloud().
+    grading_task = asyncio.create_task(
+        run_worker(
+            app.state.note_registry,
+            vector_store=None,  # type: ignore[arg-type]
+            embedder=None,  # type: ignore[arg-type]
+            loop=SQLiteWorkerLoop(app.state.note_registry),
         )
-        # Grading worker: drains grading_jobs (long_question + short_question).
-        # vector_store/embedder are None — note-grading context comes from the
-        # concrete cached->KB retriever (grading.context_retrieval), and the
-        # answer-embedding/regression path is gated off until a concrete answer
-        # vector store is supplied. use_cloud=None defers to should_use_cloud().
-        grading_task = asyncio.create_task(
-            run_worker(
-                app.state.note_registry,
-                vector_store=None,  # type: ignore[arg-type]
-                embedder=None,  # type: ignore[arg-type]
-                loop=SQLiteWorkerLoop(app.state.note_registry),
-            )
-        )
+    )
     yield
 
     manifest_task.cancel()

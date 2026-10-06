@@ -116,7 +116,7 @@ class AttemptsMixin:
         )
         return cur.rowcount > 0
 
-    def _existing_job_id(self, conn, attempt_id: str) -> "Optional[str]":
+    def _existing_job_id(self, conn, attempt_id: str) -> "str | None":
         row = conn.execute(
             "SELECT id FROM grading_jobs WHERE attempt_id = ? "
             "ORDER BY created_at LIMIT 1",

@@ -344,7 +344,7 @@ CREATE TABLE IF NOT EXISTS engram_mastery (
   current_score       REAL NOT NULL DEFAULT 0.0,
   stability           REAL NOT NULL DEFAULT 0.0,
   interval_days       REAL NOT NULL DEFAULT 1.0,
-  next_due_at         TEXT NOT NULL DEFAULT (datetime('now')),
+  next_due_at         TEXT NOT NULL DEFAULT (datetime('now', 'localtime', '+1 day')),
   last_attempted_at   TEXT,
   attempt_count       INTEGER NOT NULL DEFAULT 0,
   lapse_count         INTEGER NOT NULL DEFAULT 0,

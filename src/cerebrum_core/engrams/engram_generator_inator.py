@@ -5,9 +5,12 @@
 # via RetrieverInator and writes finished engrams to loose JSON files under
 # CerebrumPaths().engram_path(), not into the `engrams` table.
 #
-# It IS consistent with ai_grading.py in one respect: both now call
-# ollama_cloud_call / ollama_local_call rather than the Anthropic API, so at
-# least the model-calling layer matches across generation and grading.
+# It IS consistent with ai_grading.py: both call the shared invoker
+# (ollama_cloud_call / ollama_local_call) rather than the Anthropic API, and
+# both route cloud-vs-local through should_use_cloud() (ollama.toggle_cloud +
+# API key, evaluated per call — NOT a hardwired provider). generation_pass()
+# must keep using that resolver: hard-coding cloud here is what made
+# local-only setups hit ollama.com and fail auth.
 #
 # To actually wire this in as "notes -> engrams" per the intended flow:
 #   1. Instead of _analysis_retriever() reading note-analysis JSON off disk,
@@ -22,7 +25,7 @@
 #      flashcard_content / short_question / long_question_content tables)
 #      instead of / in addition to writing the JSON file to engram_dir, so
 #      generated engrams become queryable through get_engram /
-#      get_topic_engrams and actually show up to students via build_study_queue.
+#      get_engrams and actually show up to students via build_study_queue.
 #   3. The four content schemas below (FLASHCARD_SCHEMA, MCQ_SCHEMA,
 #      SHORT_QUESTION_SCHEMA, LONG_QUESTION_SCHEMA) don't map one-to-one onto types.py's
 #      MCQContent / FlashcardContent / QuizContent / LongQuestionContent
@@ -43,14 +46,14 @@ from cerebrum_core.constants import (
     MCQ_SCHEMA,
     SHORT_QUESTION_SCHEMA,
 )
-from database.note_engram_repository import NoteEngramRepository
-from cerebrum_core.user_inator import ConfigManager
+from cerebrum_core.user_inator import ConfigManager, should_use_cloud
 from common.file_util_inator import CerebrumPaths
 from common.ollama_compat.invoker_inator import (
     ollama_cloud_call,
     ollama_local_call,
     ollama_local_call2,
 )
+from database.note_engram_repository import NoteEngramRepository
 from vectorstore.retrieve_inator import RetrieverInator
 
 logging.basicConfig(level=logging.INFO)
@@ -73,14 +76,30 @@ class EngramGenerator:
 
     # ── STEP 0: load analysis JSONs ────────────────────────────────────
     def _analysis_retriever(self) -> list[Dict]:
+        """Build one analysis record per chunk cache file, each carrying the
+        NOTE-level overview alongside that chunk's findings.
+
+        The overview is synthesised once across all chunks and lives on the
+        note's manifest.json (notes/note_synthesiser_inator.py); chunk cache
+        files carry findings only. Every record therefore gets the SAME
+        overview — that is correct, it is a note-level fact, and it is what
+        makes each per-chunk record usable as an engram seed on its own.
+        """
         analysis_dir = CerebrumPaths().note_analysis_dir(self.bubble_id, self.note_id)
         analysis_files = sorted(analysis_dir.glob("*.json"))
         if not analysis_files:
             raise FileNotFoundError(f"No analysis JSON files found in {analysis_dir}")
+
+        overview = self._load_note_overview()
+        if not overview:
+            raise FileNotFoundError(
+                f"No synthesised note overview in manifest.json for note {self.note_id} "
+                f"— run note analysis before generating engrams"
+            )
+
         results = []
         for file in analysis_files:
             analysis_file = json.loads(file.read_text(encoding="utf-8"))
-            overview = analysis_file["analysis"]["note_overview"]
             findings = [
                 {**f, "chunk_excerpt": chunk["chunk_excerpt"]}
                 for chunk in analysis_file["analysis"]["chunk_diagnostics"]
@@ -106,8 +125,36 @@ class EngramGenerator:
                     "findings": findings,
                 }
             )
-        logger.info(f"Loaded {len(results)} analysis files from {analysis_dir}")
+        logger.info(
+            f"Loaded {len(results)} chunk analyses from {analysis_dir} "
+            f"with note overview {overview.get('topic')!r}"
+        )
         return results
+
+    def _load_note_overview(self) -> Dict:
+        """The note's synthesised overview from `manifest.json` (or {} if absent).
+
+        Read fresh from disk rather than off the in-memory Note: engram
+        generation is triggered from several entrypoints, not only straight
+        after an analysis run in the same process.
+
+        `notes.note_util_inator` is imported here, not at module scope — it
+        pulls the markdown/pdf chunking stack (pymupdf) in behind it, which
+        this module has no other reason to load.
+        """
+        try:
+            from notes.note_util_inator import _load_note, read_note_overview
+
+            notes_dir = CerebrumPaths().note_root_dir(self.bubble_id)
+            filename = f"{self.note_id}.json"
+            overview = read_note_overview(notes_dir, filename)
+            if overview:
+                return overview
+            note = _load_note(notes_dir, filename)
+            return note.manifest.overview or {}
+        except Exception as e:
+            logger.warning(f"Could not read note overview for {self.note_id}: {e}")
+            return {}
 
     # ── STEP 1: retrieve + fill + cache ───────────────────────────────
     def retrieval_pass(self, engram_prompt: str, schema_id: str) -> list[Path]:
@@ -184,7 +231,7 @@ class EngramGenerator:
                             j,
                             finding_type,
                         )
-                    target_cognitive_level = self.TYPE_TO_COGNITIVE_LEVEL.get(
+                    target_cognitive_level = self._TYPE_TO_COGNITIVE_LEVEL.get(
                         finding_type, 1
                     )
 
@@ -335,20 +382,14 @@ class EngramGenerator:
     # NOTE: this decision is made once, in retrieval_pass, and cached into
     # meta["target_cognitive_level"] — generation_pass below just reads it
     # back rather than recomputing it, so there's a single source of truth.
-    TYPE_TO_COGNITIVE_LEVEL = {
+    # - Deliberately capped at 4 (Analyse). Synthesise/Evaluate/Doctoral (5-7)
+    # should only ever be reached via an explicit target_cognitive_level —
+    # never as a silent fallback from an automatically-detected finding.
+    _TYPE_TO_COGNITIVE_LEVEL = {
         "missing_concept": 1,  # not there yet — needs introducing/recalling first
         "incorrect": 2,  # one wrong detail, otherwise intact — needs correcting w/ understanding
         "weak_point": 3,  # fragile/inconsistent — needs exercising via application
         "misconception": 4,  # actively wrong model — needs breaking down to dislodge
-    }
-    # Deliberately capped at 4 (Analyse). Synthesise/Evaluate/Doctoral (5-7)
-    # should only ever be reached via an explicit target_cognitive_level —
-    # never as a silent fallback from an automatically-detected finding.
-    _TYPE_TO_COGNITIVE_LEVEL = {
-        "missing_concept": 1,
-        "incorrect": 2,
-        "weak_point": 3,
-        "misconception": 4,
     }
 
     # ── STEP 2: generate from cache ────────────────────────────────────
@@ -395,10 +436,16 @@ class EngramGenerator:
                 meta["prompt_chars"],
             )
             try:
-                response = ollama_cloud_call(
-                    prompt=filled_prompt,
-                    schema=engram_schema,
-                )
+                if should_use_cloud():
+                    response = ollama_cloud_call(
+                        prompt=filled_prompt,
+                        schema=engram_schema,
+                    )
+                else:
+                    response = ollama_local_call2(
+                        prompt=filled_prompt,
+                        schema=engram_schema,
+                    )
             except Exception as e:
                 logger.error(
                     "Failed engram %d-%d: %s",

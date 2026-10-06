@@ -26,7 +26,7 @@ class SingleWorkerQueue:
     def __init__(self):
         self._queue: asyncio.Queue[QueuedJob] = asyncio.Queue()
         self._worker_task: Optional[asyncio.Task] = None
-        self.current: Optional[str] = None
+        self.current: str | None = None
         self.pending: list[str] = []
 
     def start(self):

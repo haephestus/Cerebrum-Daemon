@@ -30,6 +30,7 @@ from typing import Callable, Optional
 
 from agents.rose import RosePrompts
 from cerebrum_core.constants import PHASE_WEEKS_SCHEMA
+from cerebrum_core.user_inator import should_use_cloud
 from common.ollama_compat import invoker_inator
 
 
@@ -143,9 +144,19 @@ def densify_phase(
         week_end=week_end,
     )
 
-    response = invoker_inator.ollama_cloud_call(
-        prompt=prompt, schema=PHASE_WEEKS_SCHEMA
-    )  # expected to already conform to PHASE_WEEKS_SCHEMA
+    # Cloud-vs-local follows the same toggle as every other model call —
+    # `should_use_cloud` is the single decision point (see
+    # study_planner_inator._call_model_for_plan). This previously
+    # hardcoded the cloud path, so densify ignored a toggle_cloud=false
+    # config and billed ollama.com on behalf of local users.
+    if should_use_cloud():
+        response = invoker_inator.ollama_cloud_call(
+            prompt=prompt, schema=PHASE_WEEKS_SCHEMA
+        )
+    else:
+        response = invoker_inator.ollama_local_call2(
+            prompt=prompt, schema=PHASE_WEEKS_SCHEMA
+        )  # expected to already conform to PHASE_WEEKS_SCHEMA
     weeks = response.get("weeks", [])
 
     week_ids = plan_repo.insert_weeks_inator(plan_id, phase_id, weeks)

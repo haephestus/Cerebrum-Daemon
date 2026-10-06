@@ -38,6 +38,8 @@ from models.model_inator import (
     Page,
     PageManifest,
     StudyBubble,
+    StudyBubbleWithCount,
+    UpdateStudyBubble,
     UserConfig,
 )
 from notes.note_util_inator import (
@@ -119,6 +121,27 @@ def _note_out(note: Note, filename: str) -> NoteOut:
     return NoteOut(manifest=note.manifest, pages=note.pages, filename=filename)
 
 
+def _note_filenames(notes_dir: Path) -> set[str]:
+    """All note filenames in a bubble's notes dir (dirs w/ manifest or content
+    json, plus legacy flat *.json files). Shared by list + note_count."""
+    filenames: set[str] = set()
+    for entry in notes_dir.iterdir():
+        # New per-page folder layout uses manifest.json; the previous single
+        # layout used content.json — accept either so both are listed.
+        if entry.is_dir() and (
+            (entry / "manifest.json").exists() or (entry / "content.json").exists()
+        ):
+            filenames.add(f"{entry.name}.json")
+    for file in notes_dir.glob("*.json"):  # legacy flat notes
+        filenames.add(file.name)
+    return filenames
+
+
+def _bubble_note_count(bubble_id: str) -> int:
+    notes_dir = CerebrumPaths().note_root_dir(bubble_id)
+    return len(_note_filenames(notes_dir))
+
+
 # ------------------------------ OWNERSHIP ------------------------------ #
 def _load_bubble_or_404(bubble_id: str) -> dict:
     """Loads a bubble's info.json as a raw dict, or raises 404."""
@@ -152,9 +175,11 @@ def _assert_bubble_owner(bubble_id: str, user_id: str) -> dict:
 # --------------------------- STUDY BUBBLE CRUD -------------------------- #
 
 
-@bubble_router.get("/", response_model=List[StudyBubble])
+@bubble_router.get("/", response_model=List[StudyBubbleWithCount])
 def list_study_bubbles(user_id: str = Depends(get_current_user_id)):
-    """List study bubbles belonging to the requesting user."""
+    """List study bubbles belonging to the requesting user, each with its
+    daemon-computed note count (server truth — clients must not guess from
+    their local caches)."""
     STUDY_BUBBLES_ROOT = CerebrumPaths().bubbles_root_dir()
     bubbles = []
     for folder in STUDY_BUBBLES_ROOT.iterdir():
@@ -166,7 +191,7 @@ def list_study_bubbles(user_id: str = Depends(get_current_user_id)):
         data = json.loads(info_file.read_text())
         if data.get("user_id") != user_id:
             continue
-        bubbles.append(StudyBubble(**data))
+        bubbles.append(StudyBubbleWithCount(**data, note_count=_bubble_note_count(folder.name)))
     return bubbles
 
 
@@ -216,13 +241,37 @@ def create_study_bubble(
     return bubble_data
 
 
-@bubble_router.get("/{bubble_id}")
+@bubble_router.get("/{bubble_id}", response_model=StudyBubbleWithCount)
 def get_study_bubble(
     bubble_id: str, user_id: str = Depends(get_current_user_id)
-) -> StudyBubble:
+) -> StudyBubbleWithCount:
     """Fetch a single study bubble's info -- only if you own it."""
     data = _assert_bubble_owner(bubble_id, user_id)
-    return StudyBubble(**data)
+    return StudyBubbleWithCount(**data, note_count=_bubble_note_count(bubble_id))
+
+
+@bubble_router.put("/{bubble_id}", response_model=StudyBubbleWithCount)
+def update_study_bubble(
+    bubble_id: str,
+    data: UpdateStudyBubble,
+    user_id: str = Depends(get_current_user_id),
+) -> StudyBubbleWithCount:
+    """Partially update a study bubble (name/description/domains/user_goals).
+    Omitted fields keep their current values; id/user_id/created_at are
+    immutable. CROSS-REPO CONTRACT ⇄ client BubblesApi.updateBubble."""
+    current = _assert_bubble_owner(bubble_id, user_id)
+    if data.name is not None:
+        current["name"] = data.name
+    if data.description is not None:
+        current["description"] = data.description
+    if data.domains is not None:
+        current["domains"] = data.domains
+    if data.user_goals is not None:
+        current["user_goals"] = data.user_goals
+
+    info_file = CerebrumPaths().bubble_path(bubble_id) / "info.json"
+    info_file.write_text(json.dumps(current, indent=4), encoding="utf-8")
+    return StudyBubbleWithCount(**current, note_count=_bubble_note_count(bubble_id))
 
 
 @bubble_router.delete("/{bubble_id}")
@@ -252,16 +301,7 @@ def list_notes_in_bubble(bubble_id: str, user_id: str = Depends(get_current_user
     _assert_bubble_owner(bubble_id, user_id)
     notes_dir = CerebrumPaths().note_root_dir(bubble_id)
 
-    filenames: set[str] = set()
-    for entry in notes_dir.iterdir():
-        # New per-page folder layout uses manifest.json; the previous single
-        # layout used content.json — accept either so both are listed.
-        if entry.is_dir() and (
-            (entry / "manifest.json").exists() or (entry / "content.json").exists()
-        ):
-            filenames.add(f"{entry.name}.json")
-    for file in notes_dir.glob("*.json"):  # legacy flat notes
-        filenames.add(file.name)
+    filenames: set[str] = _note_filenames(notes_dir)
 
     notes = []
     for filename in filenames:

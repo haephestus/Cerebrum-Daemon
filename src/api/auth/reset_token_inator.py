@@ -54,7 +54,7 @@ def mint_reset_token(user_id: str, reset_id: str) -> str:
     return _serializer().dumps({"uid": user_id, "rid": reset_id})
 
 
-def read_reset_token(token: str) -> Optional[dict]:
+def read_reset_token(token: str) -> dict | None:
     """Return {'uid', 'rid'} from a valid, unexpired reset token, else None."""
     if not token:
         return None

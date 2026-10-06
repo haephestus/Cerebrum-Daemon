@@ -1,7 +1,6 @@
 import hashlib
 import sqlite3
 from pathlib import Path
-from typing import Optional
 
 from common.file_util_inator import CerebrumPaths
 
@@ -27,8 +26,7 @@ class FileRegisterInator:
         conn = sqlite3.connect(self.DB_PATH)
         cursor = conn.cursor()
 
-        cursor.execute(
-            """
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS file_registry (
                 id INTEGER PRIMARY KEY,
                 file_fingerprint TEXT UNIQUE,
@@ -42,8 +40,7 @@ class FileRegisterInator:
                 last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 doc_type TEXT DEFAULT 'unknown'
             )
-            """
-        )
+            """)
 
         cursor.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_registry_fingerprint "
@@ -56,16 +53,14 @@ class FileRegisterInator:
         # the listed principals. principal_type is 'user' or 'org'; principal_id
         # is a users(id) or orgs(id) from the *other* DB (note_registry.db), so
         # there's no cross-DB FK — a stale grant simply matches no one.
-        cursor.execute(
-            """
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS file_access (
                 file_fingerprint TEXT NOT NULL,
                 principal_type   TEXT NOT NULL CHECK(principal_type IN ('user','org')),
                 principal_id     TEXT NOT NULL,
                 PRIMARY KEY (file_fingerprint, principal_type, principal_id)
             )
-            """
-        )
+            """)
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_file_access_fp "
             "ON file_access(file_fingerprint)"
@@ -118,10 +113,10 @@ class FileRegisterInator:
     def mark_converted_inator(
         self,
         file_fingerprint: str,
-        domain: Optional[str],
-        subject: Optional[str],
-        sanitized_name: Optional[str],
-        doc_type: Optional[str] = None,
+        domain: str | None,
+        subject: str | None,
+        sanitized_name: str | None,
+        doc_type: str | None = None,
     ):
         conn = sqlite3.connect(self.DB_PATH)
         cursor = conn.cursor()
@@ -165,7 +160,7 @@ class FileRegisterInator:
     # Fetchers
     # --------------------------------------------------
 
-    def get_by_fingerprint(self, file_fingerprint: str) -> Optional[dict]:
+    def get_by_fingerprint(self, file_fingerprint: str) -> dict | None:
         """
         Fetch a single registry row by fingerprint. Returns None if not found.
         """
@@ -208,16 +203,14 @@ class FileRegisterInator:
         conn = sqlite3.connect(self.DB_PATH)
         cursor = conn.cursor()
 
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT
                 original_name,
                 file_fingerprint,
                 filepath
             FROM file_registry
             WHERE converted = 0
-            """
-        )
+            """)
 
         rows = cursor.fetchall()
         conn.close()
@@ -229,8 +222,7 @@ class FileRegisterInator:
         conn = sqlite3.connect(self.DB_PATH)
         cursor = conn.cursor()
 
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT
                 original_name,
                 sanitized_name,
@@ -240,8 +232,7 @@ class FileRegisterInator:
                 filepath
             FROM file_registry
             WHERE converted = 1 AND embedded = 0
-            """
-        )
+            """)
 
         rows = cursor.fetchall()
         conn.close()
@@ -291,7 +282,7 @@ class FileRegisterInator:
 
         return bool(result and (result[0] if field else True))
 
-    def show_all_inator(self, user_id: Optional[str] = None, org_ids=None):
+    def show_all_inator(self, user_id: str | None = None, org_ids=None):
         """List registry entries. With no args, returns everything (unchanged
         legacy behaviour). Pass user_id (and optionally the user's org_ids) to
         get only the files visible to that principal: all public files plus any
@@ -457,7 +448,7 @@ class FileRegisterInator:
 
         return row
 
-    def reset_inator(self, status: str, file_fingerprint: Optional[str] = None):
+    def reset_inator(self, status: str, file_fingerprint: str | None = None):
         VALID_COLUMNS = {"embedded", "converted"}
         if status not in VALID_COLUMNS:
             raise ValueError("Invalid status field")

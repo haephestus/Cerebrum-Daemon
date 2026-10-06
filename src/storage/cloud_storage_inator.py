@@ -199,7 +199,7 @@ class NoteBlobStore(Protocol):
     list of stroke dicts. Mirrors note_util_inator's content.json / ink.json."""
 
     def put(self, note_id: str, user_id: str, document: dict, ink: list) -> None: ...
-    def get(self, note_id: str, user_id: str) -> Optional[dict]: ...  # {document, ink, metadata, history}
+    def get(self, note_id: str, user_id: str) -> dict | None: ...  # {document, ink, metadata, history}
 
 
 class LocalFolderNoteStore:

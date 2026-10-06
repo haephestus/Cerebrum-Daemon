@@ -50,9 +50,9 @@ class SuggestedReading:
     title: str
     source: str                       # 'knowledgebase' now; provider name later
     snippet: str = ""
-    url: Optional[str] = None
-    file_fingerprint: Optional[str] = None
-    license: Optional[str] = None
+    url: str | None = None
+    file_fingerprint: str | None = None
+    license: str | None = None
     reason: str = ""
     addresses: list[str] = field(default_factory=list)
     score: float = 0.0

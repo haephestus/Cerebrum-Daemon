@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Optional
 
 
 class PlansMixin:
     # --------------------------------------------------
     # Register plan (full write from LLM output)
     # --------------------------------------------------
-    def register_inator(self, plan_id: str, user_id: Optional[str], plan_data: dict):
+    def register_inator(self, plan_id: str, user_id: str | None, plan_data: dict):
         """
         plan_data is the raw dict conforming to STUDY_PLAN_SCHEMA
         (plan_overview, phases, weekly_rhythm, success_metrics,
@@ -181,7 +180,7 @@ class PlansMixin:
     # --------------------------------------------------
     # Fetchers
     # --------------------------------------------------
-    def fetch_plan_inator(self, plan_id: str) -> Optional[dict]:
+    def fetch_plan_inator(self, plan_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute(
@@ -192,7 +191,7 @@ class PlansMixin:
             conn.close()
         return json.loads(row[0]) if row and row[0] else None
 
-    def fetch_all_plans_inator(self, user_id: Optional[str] = None):
+    def fetch_all_plans_inator(self, user_id: str | None = None):
         """Every plan regardless of status. status is included per-row so
         callers (e.g. the Flutter plans-tab toggle) can filter client-side."""
         conn = self._get_conn()
@@ -214,7 +213,7 @@ class PlansMixin:
             conn.close()
         return [dict(r) for r in rows]
 
-    def fetch_active_plans_inator(self, user_id: Optional[str] = None):
+    def fetch_active_plans_inator(self, user_id: str | None = None):
         """Kept for existing callers that specifically want active-only.
         The plans-tab UI should use fetch_all_plans_inator + client-side
         filtering instead — see routes_study_plan.get_user_plans."""
@@ -279,13 +278,11 @@ class PlansMixin:
     def show_all_inator(self):
         conn = self._get_conn()
         try:
-            rows = conn.execute(
-                """
+            rows = conn.execute("""
                 SELECT id, plan_id, user_id, target_role, total_duration_months,
                        status, version, superseded_by_plan_id, created_at, last_updated
                 FROM study_plan_registry
-                """
-            ).fetchall()
+                """).fetchall()
         finally:
             conn.close()
         return [dict(r) for r in rows]
@@ -316,7 +313,7 @@ class PlansMixin:
             finally:
                 conn.close()
 
-    def reset_inator(self, plan_id: Optional[str] = None):
+    def reset_inator(self, plan_id: str | None = None):
         """Resets all phase/metric progress back to not_started/unachieved."""
         with self._lock:
             conn = self._get_conn()

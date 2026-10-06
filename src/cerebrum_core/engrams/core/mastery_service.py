@@ -110,7 +110,7 @@ class MasteryRepository(ABC):
 
     # Topic entity + rollup
     @abstractmethod
-    def resolve_topic(self, user_id: str, name: str) -> Optional[dict]: ...
+    def resolve_topic(self, user_id: str, name: str) -> dict | None: ...
 
     @abstractmethod
     def upsert_topic_mastery(self, tm: TopicMastery) -> None: ...
@@ -141,7 +141,7 @@ class MasteryRepository(ABC):
 
     @abstractmethod
     def update_grading_job(
-        self, job_id: str, status: str, error: Optional[str] = None
+        self, job_id: str, status: str, error: str | None = None
     ) -> None: ...
 
     # Grading-worker consumer (backs grading.worker.SQLiteWorkerLoop)
@@ -149,12 +149,12 @@ class MasteryRepository(ABC):
     def fetch_pending_grading_jobs(self, limit: int = 10) -> list[dict]: ...
 
     @abstractmethod
-    def get_grading_context(self, attempt_id: str) -> Optional[dict]: ...
+    def get_grading_context(self, attempt_id: str) -> dict | None: ...
 
     @abstractmethod
     def get_short_question_grading_context(
         self, attempt_id: str
-    ) -> Optional[dict]: ...
+    ) -> dict | None: ...
 
     # Engram generation queue
     @abstractmethod
@@ -166,8 +166,8 @@ class MasteryRepository(ABC):
         trigger: str,
         target_cognitive_level: int,
         target_type: str,
-        trigger_ref: Optional[str] = None,
-        instructions: Optional[str] = None,
+        trigger_ref: str | None = None,
+        instructions: str | None = None,
     ) -> None: ...
 
     # Generation queue consumer
@@ -185,7 +185,7 @@ class MasteryRepository(ABC):
     # anything that must resolve an engram back to its topic, e.g.
     # learning_center_inator._topic_for_engram)
     @abstractmethod
-    def get_note(self, note_id: str) -> Optional[dict]: ...
+    def get_note(self, note_id: str) -> dict | None: ...
 
     # Engrams
     @abstractmethod
@@ -195,7 +195,20 @@ class MasteryRepository(ABC):
     def get_engram(self, engram_id: str) -> Optional[Engram]: ...
 
     @abstractmethod
-    def get_topic_engrams(self, user_id: str, topic: str) -> list[Engram]: ...
+    def get_engrams(
+        self,
+        user_id: str,
+        *,
+        note_id: str | None = None,
+        bubble_id: str | None = None,
+        topic: str | None = None,
+        state: str | None = None,
+        cognitive_level: int | None = None,
+        engram_type: EngramType | None = None,
+        severity: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[Engram]: ...
 
 
 # ---------------------------------------------------------------------------
@@ -226,9 +239,9 @@ def process_mcq_attempt(
     selected_option: str,
     correct_option: str,
     target_cognitive_level: int,
-    time_spent_ms: Optional[int] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_spent_ms: int | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ) -> tuple[EngramAttempt, EngramMastery]:
     is_correct = selected_option == correct_option
     score = score_mcq(is_correct)
@@ -272,9 +285,9 @@ def process_flashcard_attempt(
     user_id: str,
     rating: FlashcardRating,
     target_cognitive_level: int,
-    time_to_flip_ms: Optional[int] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_to_flip_ms: int | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ) -> tuple[EngramAttempt, EngramMastery]:
     score = flashcard_rating_to_score(rating)
     attempt_id = attempt_id or _nanoid()
@@ -319,9 +332,9 @@ def submit_short_question(
     user_id: str,
     responses: list[dict],
     target_cognitive_level: int,
-    time_spent_ms: Optional[int] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_spent_ms: int | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ) -> tuple[str, str]:
     """Queues async AI grading. `responses` is a list of
     {"question_index": int, "raw_answer": str}. Returns (attempt_id, job_id).
@@ -452,11 +465,11 @@ def submit_long_question(
     user_id: str,
     raw_answer: str,
     target_cognitive_level: int,
-    time_spent_ms: Optional[int] = None,
-    note_version: Optional[int] = None,
+    time_spent_ms: int | None = None,
+    note_version: int | None = None,
     context_snapshot: Optional[list[str]] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ) -> tuple[str, str]:
     """Returns (attempt_id, job_id). job_id is the real grading_jobs row id
     returned by create_grading_job, so the caller can poll it. A client-minted
@@ -504,7 +517,7 @@ def apply_grading_result(
     topic: str,
     result: GradingResult,
     raw_answer: str,
-    vector_id: Optional[str] = None,
+    vector_id: str | None = None,
 ) -> EngramMastery:
     repo.update_attempt_score(attempt_id, result.score, GraderType.AI)
     repo.save_long_question_response(

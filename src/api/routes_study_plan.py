@@ -8,24 +8,23 @@ same convention as router_learn.py's check_analysis_status.
 """
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from database.planner.progress_service import (
-    densify_phase,
-    fetch_plan_progress,
-    sweep_auto_complete,
-)
 from cerebrum_core.study_planner_inator import (
     fetch_review_queue,
     generate_study_plan,
     mark_metric_achieved,
     mark_phase_complete,
+    update_status,
 )
-from common.ollama_compat import invoker_inator
 from cerebrum_core.user_context_inator import get_current_user_id
+from database.planner.progress_service import (
+    densify_phase,
+    fetch_plan_progress,
+    sweep_auto_complete,
+)
 
 router_study_plan = APIRouter(prefix="/study_plan", tags=["Study Plan API"])
 
@@ -41,8 +40,8 @@ logger = logging.getLogger(__name__)
 class StudyPlanRequest(BaseModel):
     user_profile: dict
     target_role: str
-    context: Optional[str] = None
-    historical_plan_id: Optional[str] = None
+    context: str | None = None
+    historical_plan_id: str | None = None
 
 
 class StudyPlanResponse(BaseModel):
@@ -78,9 +77,9 @@ def request_study_plan(
 
 
 @router_study_plan.get("/{plan_id}")
-def get_study_plan(plan_id: str, request: Request) -> Optional[dict]:
+def get_study_plan(plan_id: str, request: Request) -> dict | None:
     registry = request.app.state.study_plan_registry
-    plan: Optional[dict] = registry.fetch_plan_inator(plan_id)
+    plan: dict | None = registry.fetch_plan_inator(plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail=f"Plan not found: {plan_id}")
     return plan
@@ -145,6 +144,11 @@ def achieve_metric(metric_row_id: int):
     return {"status": "achieved", "metric_row_id": metric_row_id}
 
 
+@router_study_plan.post("/update/{plan_id}/{status}")
+def status_update(plan_id: str, status: str):
+    update_status(plan_id, status)
+
+
 # ============================================================================
 # ADMIN / REVIEW
 # ============================================================================
@@ -200,7 +204,7 @@ def densify_plan_phase(
     instead of awaiting this call directly.
     """
     plan_repo = request.app.state.study_plan_registry
-    note_repo = request.app.state.note_engram_repository
+    note_repo = request.app.state.note_registry
 
     if not plan_repo.check_inator(plan_id):
         raise HTTPException(status_code=404, detail="Plan not found")
@@ -245,7 +249,7 @@ def get_phase_weeks(
     phase_id: int,
     request: Request,
     user_id: str = Depends(get_current_user_id),
-):
+) -> dict:
     """All densified weeks for one phase — used when the user navigates
     away from the current week to browse earlier/later weeks in the
     same phase."""

@@ -29,7 +29,7 @@ class TopicsMixin:
     # -- resolution -------------------------------------------------------
     def _lookup_topic_id(
         self, conn: sqlite3.Connection, user_id: str, name: str
-    ) -> Optional[str]:
+    ) -> str | None:
         """Read-only: the topic_id for `name` under `user_id`, matched by
         canonical slug, or None if this user has no such topic yet. Takes an
         open connection so callers can use it inside their own query without
@@ -42,7 +42,7 @@ class TopicsMixin:
         ).fetchone()
         return row["id"] if row else None
 
-    def resolve_topic(self, user_id: str, name: str) -> Optional[dict]:
+    def resolve_topic(self, user_id: str, name: str) -> dict | None:
         """Upsert a topic by canonical slug and return {id, name, slug}.
         Returns None for an empty/blank name (nothing to group on)."""
         slug = topic_slug(name)
@@ -72,7 +72,7 @@ class TopicsMixin:
                 conn.close()
 
     # -- reads ------------------------------------------------------------
-    def get_topic(self, user_id: str, topic_id: str) -> Optional[dict]:
+    def get_topic(self, user_id: str, topic_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute(
@@ -83,7 +83,7 @@ class TopicsMixin:
             conn.close()
         return dict(row) if row else None
 
-    def get_topic_id_by_name(self, user_id: str, name: str) -> Optional[str]:
+    def get_topic_id_by_name(self, user_id: str, name: str) -> str | None:
         conn = self._get_conn()
         try:
             return self._lookup_topic_id(conn, user_id, name)
@@ -101,7 +101,7 @@ class TopicsMixin:
         return [dict(r) for r in rows]
 
     # -- rename (id-stable) -----------------------------------------------
-    def rename_topic(self, user_id: str, topic_id: str, new_name: str) -> Optional[dict]:
+    def rename_topic(self, user_id: str, topic_id: str, new_name: str) -> dict | None:
         """Rename a topic's display name. The id is unchanged, so mastery
         stays intact; the new canonical name is propagated to the
         denormalised notes.topic / topic_mastery.topic copies in the same

@@ -22,8 +22,8 @@ def should_use_cloud(config: Optional[UserConfig] = None) -> bool:
     `models.use_cloud` (always False) and ai_grading checked
     `ollama.prefer_cloud` (always True) — so the toggle was silently ignored
     in opposite directions. This reads the real field and additionally
-    requires an API key, since cloud calls authenticate with it (see
-    invoker_inator.OLLAMA_API_KEY = config.ollama.api_key); with the toggle on
+    requires an API key, since cloud calls authenticate with it (the
+    invoker resolves config.ollama.api_key fresh per call); with the toggle on
     but no key, it falls back to local rather than making a doomed call.
     """
     cfg = config or ConfigManager().load_config()
@@ -62,8 +62,8 @@ class ConfigManager:
         self,
         chat=None,
         embedding=None,
-        api_key: Optional[str] = None,
-        cloud_model: Optional[str] = None,
+        api_key: str | None = None,
+        cloud_model: str | None = None,
     ) -> UserConfig:
         config = self.load_config()
         if chat is not None:

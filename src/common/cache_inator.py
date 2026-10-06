@@ -152,19 +152,23 @@ class AnalysisCacheInator:
                 if data.get("content_version") != content_version:
                     logger.info(f"Cache MISS — {chunk_file.name} is stale")
                     return None
-                results.append(
-                    {
-                        "chunk_id": chunk_file.stem,  # "chunk_0", "chunk_1" etc from filename
-                        "chunk_diagnostics": data["analysis"]["chunk_diagnostics"],
-                    }
-                )
+                # Return the FULL analysis object, not just a subset.
+                # The cached analysis is chunk-scoped: chunk_diagnostics plus
+                # the context_refs recorded at retrieval time. There is no
+                # note_overview here — the note-level overview is synthesised
+                # after the chunk loop and lives on the note's manifest.json
+                # (see notes/note_synthesiser_inator.py).
+                analysis = data["analysis"]
+                # Ensure chunk_id is set correctly from the filename (authoritative)
+                analysis["chunk_id"] = chunk_file.stem
+                results.append(analysis)
             except (json.JSONDecodeError, KeyError) as e:
                 logger.warning(f"Corrupt cache file {chunk_file.name}: {e}")
                 return None
         logger.info(f"Cache HIT for note {self.note_id} — {len(results)} chunks")
         return results
 
-    def get_cache_info(self) -> Optional[dict]:
+    def get_cache_info(self) -> dict | None:
         """Get metadata about cached analysis from the first chunk."""
         chunk_files = sorted(self.cache_note_dir.glob("chunk_*.json"))
         if not chunk_files:
@@ -177,27 +181,6 @@ class AnalysisCacheInator:
                 "metadata": cache_data.get("metadata", {}),
             }
         except (json.JSONDecodeError, KeyError):
-            return None
-
-    # TODO: get note overview from manifest.json file, overview key.
-    def get_cached_overview(self, content_version: float) -> Optional[dict]:
-        """
-        Return the note-level overview (topic, mastery signal, concept map,
-        priority study areas, suggested sources) for a cached version.
-        note_overview is aggregate-level — any chunk file carries the same
-        copy — so reading the first one is sufficient.
-        """
-        chunk_files = sorted(self.cache_note_dir.glob("chunk_*.json"))
-        if not chunk_files:
-            return None
-        try:
-            data = json.loads(chunk_files[0].read_text(encoding="utf-8"))
-            if data.get("content_version") != content_version:
-                logger.info("Overview cache MISS — stale version")
-                return None
-            return data["analysis"].get("note_overview")
-        except (json.JSONDecodeError, KeyError) as e:
-            logger.warning(f"Corrupt cache file reading overview: {e}")
             return None
 
     def invalidate_cache(self) -> None:
@@ -215,7 +198,7 @@ class AnalysisCacheInator:
         content_version: float,
         analysis: dict,
         chunk_index: int,
-        metadata: Optional[dict] = None,
+        metadata: dict | None = None,
     ) -> None:
         cache_data = {
             "note_id": self.note_id,
@@ -480,7 +463,7 @@ class AnalysisHistoryCache:
 
     def get_analysis(
         self, note_id: str, content_version: float, prompt: str
-    ) -> Optional[str]:
+    ) -> str | None:
         """Get cached analysis for specific version and prompt."""
         prompt_hash = self._hash(prompt)
 
@@ -501,7 +484,7 @@ class AnalysisHistoryCache:
         content_version: float,
         analysis: str,
         prompt: str,
-        metadata: Optional[dict] = None,
+        metadata: dict | None = None,
     ) -> None:
         """Save analysis to history."""
         prompt_hash = self._hash(prompt)
@@ -557,7 +540,7 @@ def make_cache(
     *,
     note_id: str,
     bubble_id: str,
-    engram_id: Optional[str] = None,
+    engram_id: str | None = None,
 ):
     """Construct the cache for `cache_type`, bound to a note/bubble.
 

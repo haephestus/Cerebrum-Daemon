@@ -107,7 +107,7 @@ async def index_note(
     content: str,
     topic: str,
     tags: list[str],
-    subtopic: Optional[str] = None,
+    subtopic: str | None = None,
 ) -> list[str]:
     chunks = chunk_text(content)
     vectors = await embedder.embed_batch(chunks)
@@ -181,8 +181,8 @@ async def retrieve_note_chunks(
     store: VectorStore,
     embedder: EmbeddingProvider,
     query: str,
-    topic: Optional[str] = None,
-    note_id: Optional[str] = None,
+    topic: str | None = None,
+    note_id: str | None = None,
     top_k: int = 5,
 ) -> list[str]:
     vector = await embedder.embed(query)

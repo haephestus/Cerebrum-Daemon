@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 from datetime import datetime
@@ -15,6 +16,34 @@ from database.note_chunk_registry_inator import NoteChunkRegisterInator
 from models.model_inator import Note, NoteManifest, Page, PageHistory, PageManifest
 from notes.block_chunker_inator import Block, pack_blocks
 from notes.markdown_handler_inator import MarkdownChunker
+
+# Longest run of backticks in a code block, used to widen the fence so code
+# containing ``` cannot terminate the block early.
+_FENCE_RUN = re.compile(r"`+")
+
+# Block types that carry meaning through their CHILDREN rather than their own
+# text: a table's rows are table/cell nodes, a list item's sub-items are nested
+# list nodes. `_render` handles their children directly (the table handler
+# already walks its cells) so they are not descended into generically — that
+# would double-render cells as blocks and shred the table's atomic grouping.
+_CHILD_CONSUMING_TYPES = frozenset({"table", "table/cell"})
+
+# Markdown indent step for nested blocks, matching what the app renderer emits.
+_INDENT = "  "
+
+
+def _indent(text: str, depth: int) -> str:
+    """Indent every line of a nested block's rendered markdown.
+
+    Applied to the whole render, not just the first line, so a nested
+    multi-line block (a quote, a fenced code block inside a list item) stays
+    inside its parent instead of breaking out of it and flattening the
+    hierarchy.
+    """
+    if depth <= 0 or not text:
+        return text
+    pad = _INDENT * depth
+    return "\n".join(pad + line if line.strip() else line for line in text.split("\n"))
 
 
 # convert the notes to markdown
@@ -447,7 +476,7 @@ def write_page_analysis(
         )
 
 
-def read_page_analysis(notes_dir: Path, filename: str, page_id: str) -> Optional[dict]:
+def read_page_analysis(notes_dir: Path, filename: str, page_id: str) -> dict | None:
     """A page's cached analysis.json, or None."""
     apath = _note_dir(notes_dir, filename) / "pages" / page_id / "analysis.json"
     if apath.exists():
@@ -469,7 +498,7 @@ def write_note_overview(notes_dir: Path, filename: str, overview: dict) -> None:
     _atomic_write_text(mpath, json.dumps(manifest, indent=2, default=str))
 
 
-def read_note_overview(notes_dir: Path, filename: str) -> Optional[dict]:
+def read_note_overview(notes_dir: Path, filename: str) -> dict | None:
     """The note-level overview from the manifest, or None."""
     mpath = _note_dir(notes_dir, filename) / "manifest.json"
     if mpath.exists():
@@ -491,26 +520,90 @@ class NoteToMarkdownInator:
 
     # ------------ Core Public Method ------------- #
     def flatten(self, document: Dict[str, Any]) -> str:
-        children = document["children"]
-        lines = []
+        """The whole note as markdown, one annotated block per source block.
 
-        for block in children:
-            block_id = block.get("id", "")  # AppFlowy block ID
-            handler = getattr(self, f"_handle_{block['type'].replace('/','_')}", None)
-            if handler:
-                result = handler(block)
-                if result:
-                    if block_id:
-                        lines.append(f"<!-- block_id:{block_id} -->")
-                    lines.append(result)
-            lines.append("")
+        The `<!-- block_id:... -->` markers are NOT decoration: chunk_markdown
+        regexes them out to populate `source_block_ids` on every chunk, which
+        is what tap-a-block analysis mapping resolves against. Emitting
+        flatten() without them silently empties source_block_ids.
+
+        Shares [_walk] with flatten_blocks so both views agree on which blocks
+        render and how. They used to be two independent loops over the same
+        dispatch, which is how they drifted apart in the first place."""
+        lines: list[str] = []
+
+        for _block, text, block_id, _btype in self._walk(document or {}):
+            if not text:
+                continue
+            if block_id:
+                lines.append(f"<!-- block_id:{block_id} -->")
+            lines.append(text)
 
         return "\n".join(lines).strip()
+
+    def _walk(self, document: Dict[str, Any]):
+        """Yield `(block, rendered_text, block_id, block_type)` depth-first.
+
+        Recurses into `block["children"]`, which is where AppFlowy nests:
+        a list item's sub-items are child nodes, so without this every nested
+        list level was silently dropped. Nested renders are indented by depth
+        so list hierarchy survives into the markdown the model reads.
+
+        `_CHILD_CONSUMING_TYPES` (tables) render their own children and are not
+        descended into — descending would emit each cell as a separate block and
+        break the table's atomic grouping in the chunker.
+        """
+        for block in (document or {}).get("children", []) or []:
+            if not isinstance(block, dict):
+                continue
+            btype = block.get("type", "")
+            handler = getattr(self, f"_handle_{btype.replace('/', '_')}", None)
+            if handler is not None:
+                try:
+                    result = handler(block)
+                except TypeError:
+                    # _handle_divider takes no block arg.
+                    result = handler()
+                if result:
+                    yield block, result, block.get("id", ""), btype
+            elif self._is_unhandled(btype):
+                logging.warning(
+                    "[flatten] block type %r has no handler — dropped from "
+                    "markdown and from chunking (no analysis, no block mapping)",
+                    btype,
+                )
+
+            if btype in _CHILD_CONSUMING_TYPES:
+                continue
+            children = block.get("children") or []
+            if not children:
+                continue
+            for child_block, child_text, child_id, child_type in self._walk(
+                {"children": children}
+            ):
+                yield child_block, _indent(child_text, 1), child_id, child_type
+
+    # Block types with no handler, for the warning above. `table/cell` is
+    # excluded: it's consumed by its parent table and should never reach here.
+    _KNOWN_UNHANDLED = frozenset({"image", "table/cell", "page"})
+
+    @classmethod
+    def _is_unhandled(cls, btype: str) -> bool:
+        if btype in cls._KNOWN_UNHANDLED:
+            return False
+        handler = getattr(cls, f"_handle_{btype.replace('/', '_')}", None)
+        return handler is None
 
     # ------------ Structured (block-aligned) view ------------- #
     def flatten_blocks(self, document: Dict[str, Any]) -> list[Block]:
         """Per-block (id, type, rendered markdown) — the structured parallel to
         flatten(), used by block-aligned chunking.
+
+        Shares [_walk] with flatten(): one dispatch, one recursion, one
+        definition of which blocks exist. Both views must agree — a block that
+        flattens to markdown but yields no Block gets no chunk, no
+        `source_block_ids` and no tap-a-block mapping, which is exactly the
+        silent-loss failure this replaced.
 
         Block id resolution, best → worst, for DURABLE tap-a-block mapping:
           1. client-persisted id (``block["id"]``, the AppFlowy node id) — stable
@@ -527,19 +620,7 @@ class NoteToMarkdownInator:
         out: list[Block] = []
         seen_hashes: dict[str, int] = {}  # content hash → occurrences so far
         missing_id_count = 0
-        for i, block in enumerate((document or {}).get("children", [])):
-            btype = block.get("type", "")
-            handler = getattr(self, f"_handle_{btype.replace('/', '_')}", None)
-            if not handler:
-                continue
-            try:
-                result = handler(block)
-            except TypeError:
-                result = handler()  # e.g. _handle_divider takes no block arg
-            if not result:
-                continue
-
-            client_id = block.get("id")
+        for _block, result, client_id, btype in self._walk(document or {}):
             if client_id:
                 block_id = client_id
             else:
@@ -549,8 +630,8 @@ class NoteToMarkdownInator:
                 ).hexdigest()[:12]
                 occ = seen_hashes.get(digest, 0)
                 seen_hashes[digest] = occ + 1
-                # occurrence counter + positional index disambiguate duplicate
-                # blocks; the hash still anchors identity to the content.
+                # occurrence counter disambiguates duplicate blocks; the hash
+                # still anchors identity to the content.
                 block_id = f"blk_{digest}_{occ}" if occ else f"blk_{digest}"
 
             out.append(Block(block_id=block_id, block_type=btype, text=result))
@@ -566,6 +647,15 @@ class NoteToMarkdownInator:
         return out
 
     # ------------ Block Handlers --------------#
+    # Every handler must exist for every block type the client can emit, or
+    # flatten_blocks silently drops that block: no markdown, no chunk, no
+    # source_block_ids, no Block row, and therefore no analysis and no
+    # tap-a-block popover for its content. `_handle_*` dispatch has no
+    # fallback, so an unknown type is a silent data loss, not an error.
+    #
+    # The client-side block registry (appflowy_text_driver._blockComponentBuilders)
+    # is the authority on which types exist: AppFlowy's standard map plus the
+    # Cerebrum forks (code_block, ai_feedback, table).
     def _handle_heading(self, block):
         level = block["data"]["level"]
         text = self._extract_text(block)
@@ -584,6 +674,81 @@ class NoteToMarkdownInator:
 
         return self._flatten_table(block)
 
+    def _handle_numbered_list(self, block):
+        text = self._extract_text(block).strip()
+        if not text:
+            return None
+        # The marker comes from AppFlowy's own `data.number`, NOT a running
+        # counter. AppFlowy assigns it when the item is created and rewrites it
+        # on reorder/delete, so it is the author's actual ordinal — a list that
+        # starts at 2, or skips 3, renders as written. Renumbering here would
+        # silently rewrite the note to say something the author didn't.
+        number = (block.get("data") or {}).get("number")
+        marker = f"{number}." if isinstance(number, int) else "1."
+        return f"{marker} {text}"
+
+    def _handle_bulleted_list(self, block):
+        text = self._extract_text(block).strip()
+        return f"- {text}" if text else None
+
+    def _handle_todo_list(self, block):
+        text = self._extract_text(block).strip()
+        if not text:
+            return None
+        checked = (block.get("data") or {}).get("checked")
+        return f"- [{'x' if checked else ' '}] {text}"
+
+    def _handle_quote(self, block):
+        text = self._extract_text(block).strip()
+        return f"> {text}" if text else None
+
+    def _handle_code_block(self, block):
+        """Cerebrum's code block → a fenced block, language tag preserved.
+
+        The code goes in as-is (NOT markdown-escaped): a fence is already inert
+        to the rest of the markdown, so escaping would corrupt the code shown to
+        the model. Guard the fence length against backtick runs inside the body,
+        otherwise a snippet containing ``` closes the block early and the rest
+        of the code escapes into prose.
+        """
+        data = block.get("data") or {}
+        text = self._extract_text(block).rstrip("\n")
+        if not text.strip():
+            return None
+        language = data.get("language") or ""
+        longest = max((len(m) for m in _FENCE_RUN.findall(text)), default=0)
+        fence = "`" * max(3, longest + 1)
+        return f"{fence}{language}\n{text}\n{fence}"
+
+    def _handle_ai_feedback(self, block):
+        """The AI-feedback block is a prompt/output pair, not note prose.
+
+        It is still emitted so the block is registered and analysable, but
+        wrapped so the model can tell generated material from the student's own
+        writing — the analyser prompt is explicit that findings must come from
+        THE_CURRENT_NOTE, and an unwrapped block would read as student text.
+        """
+        data = block.get("data") or {}
+        prompt = (data.get("ai_prompt") or "").strip()
+        feedback = (data.get("ai_feedback") or "").strip()
+        if not prompt and not feedback:
+            return None
+        parts = []
+        if prompt:
+            parts.append(f"[AI prompt]\n{prompt}")
+        if feedback:
+            parts.append(f"[AI response]\n{feedback}")
+        return "\n\n".join(parts)
+
+    def _handle_image(self, block):
+        """Images carry no text. Emit the path/url so the block is still
+        registered (and therefore navigable) instead of vanishing."""
+        data = block.get("data") or {}
+        url = data.get("url") or data.get("path") or ""
+        if not url:
+            return None
+        return f"![image]({url})"
+
     # ---------------- Helpers -----------------#
     def _extract_text(self, block):
         """Extracts linear text from delta[].insert"""
@@ -594,7 +759,10 @@ class NoteToMarkdownInator:
         text = ""
         for item in delta:
             if isinstance(item, dict):
-                text += item.get("insert", "")
+                insert = item.get("insert", "")
+                # Inline nodes (mentions, equations) carry no `insert` string;
+                # concatenating one used to raise TypeError on `text + None`.
+                text += insert if isinstance(insert, str) else ""
             elif isinstance(item, str):
                 text += item
         return text

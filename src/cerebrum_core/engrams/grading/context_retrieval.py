@@ -36,9 +36,9 @@ logger = logging.getLogger(__name__)
 def retrieve_grading_context(
     *,
     query: str,
-    bubble_id: Optional[str],
-    note_id: Optional[str],
-    topic: Optional[str] = None,
+    bubble_id: str | None,
+    note_id: str | None,
+    topic: str | None = None,
     top_k: int = 6,
 ) -> list[str]:
     """Return up to `top_k` distinct context chunks for grading `query`.
@@ -52,7 +52,7 @@ def retrieve_grading_context(
     chunks: list[str] = []
     seen: set[str] = set()
 
-    def _add(texts: Iterable[Optional[str]]) -> None:
+    def _add(texts: Iterable[str | None]) -> None:
         for raw in texts:
             text = (raw or "").strip()
             if text and text not in seen:

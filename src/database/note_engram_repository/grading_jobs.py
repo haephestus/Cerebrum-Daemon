@@ -36,7 +36,7 @@ class GradingJobsMixin:
         return job_id
 
     def update_grading_job(
-        self, job_id: str, status: str, error: Optional[str] = None
+        self, job_id: str, status: str, error: str | None = None
     ) -> None:
         conn = self._get_conn()
         try:
@@ -84,7 +84,7 @@ class GradingJobsMixin:
         finally:
             conn.close()
 
-    def get_grading_job(self, job_id: str) -> Optional[dict]:
+    def get_grading_job(self, job_id: str) -> dict | None:
         """One grading_jobs row joined to its attempt, for status polling.
         Returns job fields plus the attempt's owner/score/grader so a status
         endpoint can both authorise the caller (attempt_user_id) and hand back
@@ -115,7 +115,7 @@ class GradingJobsMixin:
         finally:
             conn.close()
 
-    def get_grading_context(self, attempt_id: str) -> Optional[dict]:
+    def get_grading_context(self, attempt_id: str) -> dict | None:
         """Joins engram_attempts -> engrams -> notes ->
         long_question_responses for one attempt. Returns a dict with keys
         engram_id, user_id, target_cognitive_level, note_id, topic, raw_answer, or
@@ -147,7 +147,7 @@ class GradingJobsMixin:
         finally:
             conn.close()
 
-    def get_short_question_grading_context(self, attempt_id: str) -> Optional[dict]:
+    def get_short_question_grading_context(self, attempt_id: str) -> dict | None:
         """Scalar grading context for a short_question attempt: engram_id,
         user_id, target_cognitive_level, note_id, topic. Returns None if the
         attempt doesn't exist.

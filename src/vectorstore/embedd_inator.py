@@ -94,6 +94,13 @@ class EmbeddInator:
                 chunk_content.encode("utf-8")
             ).hexdigest()
 
+            # Location fields are carried from the chunk registry so a retrieved
+            # document can be traced back to the page/byte span it came from
+            # without a registry round-trip. Without them a retrieved doc is
+            # anonymous — `context_refs` degrades to `ref_1`, `ref_2`, ... and
+            # the reader has nothing to open. `(file_fingerprint, chunk_index)`
+            # stays the durable join key (see /kb/locate/{fp}/{idx}); the
+            # coordinates are a snapshot for display.
             doc_metadata = {
                 "original_name": self.original_name,
                 "file_fingerprint": self.file_fingerprint,
@@ -103,6 +110,10 @@ class EmbeddInator:
                 "parent_chunk_index": record.parent_chunk_index or "",
                 "domain": domain,
                 "subject": subject,
+                "byte_start": record.byte_start,
+                "byte_end": record.byte_end,
+                "pdf_page_start": record.pdf_page_start,
+                "pdf_page_end": record.pdf_page_end,
             }
 
             doc = Document(page_content=chunk_content, metadata=doc_metadata)

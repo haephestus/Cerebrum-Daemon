@@ -84,7 +84,7 @@ class SyncStoreInator:
             conn.close()
 
     # -- outbox ------------------------------------------------------------
-    def enqueue(self, note_id: str, kind: str, payload: dict, page_id: Optional[str] = None) -> int:
+    def enqueue(self, note_id: str, kind: str, payload: dict, page_id: str | None = None) -> int:
         conn = self._conn()
         try:
             cur = conn.execute(

@@ -14,9 +14,9 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import asdict
-from typing import Optional
 
-from cerebrum_core.engrams.core.types import Engram, EngramType
+from cerebrum_core.engrams.core.types import Engram, EngramType, MasteryState
+
 from . import content_codecs
 from ._base import _id
 
@@ -26,7 +26,7 @@ class EngramsMixin:
     # Reads
     # -----------------------------------------------------------------------
 
-    def get_engram(self, engram_id: str) -> Optional[Engram]:
+    def get_engram(self, engram_id: str) -> Engram | None:
         conn = self._get_conn()
         try:
             row = conn.execute(
@@ -38,106 +38,120 @@ class EngramsMixin:
         finally:
             conn.close()
 
-    def get_note_engrams(
-        self, note_id: str, user_id: str, state: Optional[str] = None
+    def get_engrams(
+        self,
+        user_id: str,
+        *,
+        note_id: str | None = None,
+        bubble_id: str | None = None,
+        topic: str | None = None,
+        state: str | None = None,
+        cognitive_level: int | None = None,
+        engram_type: EngramType | None = None,
+        severity: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
     ) -> list[Engram]:
-        """All active engrams generated from a specific note OWNED BY
-        user_id, optionally filtered by this user's mastery state.
+        """One filterable scan of active engrams OWNED BY user_id.
 
-        Joins through notes so a user can't fetch engrams for a note_id
-        they don't own just by knowing/guessing the id. LEFT JOIN on
-        engram_mastery so engrams with no mastery row yet for this user
-        (never attempted) still show up — their mastery fields will just
-        be NULL unless filtered out by an explicit state filter."""
+        Replaces the old per-scope get_all_engrams / get_note_engrams /
+        get_bubble_engrams / get_topic_engrams: each of those was the same
+        query (JOIN notes for ownership scoping, optional mastery-state
+        predicate) with a different WHERE clause, and every new filter meant
+        cloning another near-copy. Here scope and attribute filters are
+        orthogonal and AND together — combine note_id / bubble_id / topic /
+        state / cognitive_level / engram_type / severity freely. The notes
+        JOIN keeps ownership scoping on `n.user_id` always, so a caller
+        can't fetch engrams for an id they don't own.
+
+        `state` / `due_at` are always populated from the mastery LEFT JOIN
+        (the old note/bubble/topic variants selected `e.*` only and left
+        them None; get_all_engrams populated them — this unifies that).
+
+        `severity` is the one post-load filter: severity lives on the
+        per-type content tables (mcq_content / flashcard_content /
+        short_question / long_question_content), not on the parent `engrams`
+        row, so it can't be a single clean indexed WHERE. Matching is "ANY
+        question": a short_question engram matches if any of its per-index
+        questions carries the severity; the other three types carry exactly
+        one severity on their content row. limit/offset are applied
+        post-filter in that case so pagination stays honest."""
         conn = self._get_conn()
         try:
-            rows = conn.execute(
-                """
-                SELECT e.* FROM engrams e
+            where = ["n.user_id = ?", "e.is_active = 1"]
+            params: list = [user_id]
+
+            if note_id is not None:
+                where.append("e.note_id = ?")
+                params.append(note_id)
+            if bubble_id is not None:
+                where.append("n.bubble_id = ?")
+                params.append(bubble_id)
+            if topic is not None:
+                topic_id = self._lookup_topic_id(conn, user_id, topic)
+                if topic_id is None:
+                    return []
+                where.append("n.topic_id = ?")
+                params.append(topic_id)
+            if state is not None:
+                where.append("em.state = ?")
+                params.append(state)
+            if cognitive_level is not None:
+                where.append("e.target_cognitive_level = ?")
+                params.append(cognitive_level)
+            if engram_type is not None:
+                where.append("e.type = ?")
+                params.append(engram_type.value)
+
+            sql = f"""
+                SELECT e.*, em.next_due_at AS due_at, em.state AS mastery_state
+                FROM engrams e
                 JOIN notes n ON n.id = e.note_id
                 LEFT JOIN engram_mastery em
                   ON em.engram_id = e.id AND em.user_id = ?
-                WHERE e.note_id = ?
-                  AND n.user_id = ?
-                  AND e.is_active = 1
-                  AND (? IS NULL OR em.state = ?)
-                """,
-                (user_id, note_id, user_id, state, state),
-            ).fetchall()
-            return [self._row_to_engram(conn, r) for r in rows]
+                WHERE {" AND ".join(where)}
+                ORDER BY e.created_at DESC, e.id DESC
+            """
+            # user_id is bound twice: once for the mastery join, once for the
+            # ownership predicate.
+            params.insert(0, user_id)
+
+            if severity is None:
+                if limit is not None:
+                    sql += " LIMIT ?"
+                    params.append(limit)
+                elif offset is not None:
+                    # SQLite rejects a bare OFFSET; LIMIT -1 means unlimited.
+                    sql += " LIMIT -1"
+                if offset is not None:
+                    sql += " OFFSET ?"
+                    params.append(offset)
+                rows = conn.execute(sql, params).fetchall()
+                return [self._row_to_engram(conn, r) for r in rows]
+
+            rows = conn.execute(sql, params).fetchall()
+            engrams = []
+            for r in rows:
+                engram = self._row_to_engram(conn, r)
+                if self._matches_severity(engram, severity):
+                    engrams.append(engram)
+            if offset is not None:
+                engrams = engrams[offset:]
+            if limit is not None:
+                engrams = engrams[:limit]
+            return engrams
         finally:
             conn.close()
 
-    def get_all_engrams(self, user_id: str) -> list[Engram]:
-        """All active engrams across every bubble/note OWNED BY user_id."""
-        conn = self._get_conn()
-        try:
-            rows = conn.execute(
-                """
-                SELECT e.* FROM engrams e
-                JOIN notes n ON n.id = e.note_id
-                WHERE n.user_id = ? AND e.is_active = 1
-                """,
-                (user_id,),
-            ).fetchall()
-            return [self._row_to_engram(conn, r) for r in rows]
-        finally:
-            conn.close()
-
-    def get_bubble_engrams(
-        self, bubble_id: str, user_id: str, state: Optional[str] = None
-    ) -> list[Engram]:
-        """All active engrams for every note OWNED BY user_id in a bubble,
-        optionally filtered by this user's mastery state.
-
-        LEFT JOIN so engrams with no mastery row yet for this user (never
-        attempted) still show up when no state filter is applied."""
-        conn = self._get_conn()
-        try:
-            rows = conn.execute(
-                """
-                SELECT e.* FROM engrams e
-                JOIN notes n ON n.id = e.note_id
-                LEFT JOIN engram_mastery em
-                  ON em.engram_id = e.id AND em.user_id = ?
-                WHERE n.bubble_id = ?
-                  AND n.user_id = ?
-                  AND e.is_active = 1
-                  AND (? IS NULL OR em.state = ?)
-                """,
-                (user_id, bubble_id, user_id, state, state),
-            ).fetchall()
-            return [self._row_to_engram(conn, r) for r in rows]
-        finally:
-            conn.close()
-
-    def get_topic_engrams(self, user_id: str, topic: str) -> list[Engram]:
-        """Matches MasteryRepository.get_topic_engrams(user_id, topic).
-        Returns engrams for notes OWNED BY user_id whose topic matches —
-        `user_id` now actually scopes the result (previously accepted for
-        interface compatibility but unused, which meant any caller could
-        pass any user_id and get every note's engrams for that topic).
-
-        Groups on the topic ENTITY (notes.topic_id), resolved from the given
-        name via its canonical slug — NOT notes.domain (the pipeline-tracking
-        classification set by mark_analysed_inator). Returns [] if this user
-        has no such topic."""
-        conn = self._get_conn()
-        try:
-            topic_id = self._lookup_topic_id(conn, user_id, topic)
-            if topic_id is None:
-                return []
-            rows = conn.execute(
-                """
-                SELECT e.* FROM engrams e
-                JOIN notes n ON n.id = e.note_id
-                WHERE n.topic_id = ? AND n.user_id = ? AND e.is_active = 1
-                """,
-                (topic_id, user_id),
-            ).fetchall()
-            return [self._row_to_engram(conn, r) for r in rows]
-        finally:
-            conn.close()
+    def _matches_severity(self, engram: Engram, severity: str) -> bool:
+        """True when the engram carries `severity` on its content — "ANY
+        question matches" for the one-to-many short_question shape."""
+        if engram.type == EngramType.SHORT_QUESTION:
+            questions = getattr(engram.content, "questions", None)
+            if questions is None:
+                return False
+            return any(q.severity == severity for q in questions)
+        return getattr(engram.content, "severity", None) == severity
 
     # -----------------------------------------------------------------------
     # Generic creation (already-built Engram dataclass)
@@ -161,7 +175,9 @@ class EngramsMixin:
                     int(engram.is_active),
                 ),
             )
-            self._insert_typed_content(conn, engram.id, engram.type, asdict(engram.content))
+            self._insert_typed_content(
+                conn, engram.id, engram.type, asdict(engram.content)
+            )
             conn.commit()
         finally:
             conn.close()
@@ -186,8 +202,8 @@ class EngramsMixin:
         bubble_id: str,
         etype: EngramType,
         target_cognitive_level: int,
-        tags: Optional[list],
-        engram_id: Optional[str],
+        tags: list | None,
+        engram_id: str | None,
     ) -> str:
         engram_id = engram_id or _id()
         conn.execute(
@@ -214,8 +230,8 @@ class EngramsMixin:
         bubble_id: str,
         data: dict,
         target_cognitive_level: int = 1,
-        tags: Optional[list] = None,
-        engram_id: Optional[str] = None,
+        tags: list | None = None,
+        engram_id: str | None = None,
     ) -> str:
         """Create an mcq engram from a raw engram_mcq_v1 output dict
         (one item from MCQ_SCHEMA's output array — keys: finding_index,
@@ -224,8 +240,13 @@ class EngramsMixin:
         conn = self._get_conn()
         try:
             eid = self._create_engram_row(
-                conn, note_id, bubble_id, EngramType.MCQ,
-                target_cognitive_level, tags, engram_id,
+                conn,
+                note_id,
+                bubble_id,
+                EngramType.MCQ,
+                target_cognitive_level,
+                tags,
+                engram_id,
             )
             self._insert_typed_content(conn, eid, EngramType.MCQ, data)
             conn.commit()
@@ -242,8 +263,8 @@ class EngramsMixin:
         bubble_id: str,
         data: dict,
         target_cognitive_level: int = 1,
-        tags: Optional[list] = None,
-        engram_id: Optional[str] = None,
+        tags: list | None = None,
+        engram_id: str | None = None,
     ) -> str:
         """Create a flashcard engram from a raw engram_flashcard_v1 output
         dict (one item from FLASHCARD_SCHEMA's output array — keys:
@@ -252,8 +273,13 @@ class EngramsMixin:
         conn = self._get_conn()
         try:
             eid = self._create_engram_row(
-                conn, note_id, bubble_id, EngramType.FLASHCARD,
-                target_cognitive_level, tags, engram_id,
+                conn,
+                note_id,
+                bubble_id,
+                EngramType.FLASHCARD,
+                target_cognitive_level,
+                tags,
+                engram_id,
             )
             self._insert_typed_content(conn, eid, EngramType.FLASHCARD, data)
             conn.commit()
@@ -270,8 +296,8 @@ class EngramsMixin:
         bubble_id: str,
         questions: list[dict],
         target_cognitive_level: int = 1,
-        tags: Optional[list] = None,
-        engram_id: Optional[str] = None,
+        tags: list | None = None,
+        engram_id: str | None = None,
     ) -> str:
         """Create a short_question engram from the FULL raw
         engram_short_question_v1 output array (SHORT_QUESTION_SCHEMA's
@@ -283,8 +309,13 @@ class EngramsMixin:
         conn = self._get_conn()
         try:
             eid = self._create_engram_row(
-                conn, note_id, bubble_id, EngramType.SHORT_QUESTION,
-                target_cognitive_level, tags, engram_id,
+                conn,
+                note_id,
+                bubble_id,
+                EngramType.SHORT_QUESTION,
+                target_cognitive_level,
+                tags,
+                engram_id,
             )
             for q in questions:
                 self._insert_typed_content(conn, eid, EngramType.SHORT_QUESTION, q)
@@ -302,8 +333,8 @@ class EngramsMixin:
         bubble_id: str,
         data: dict,
         target_cognitive_level: int = 1,
-        tags: Optional[list] = None,
-        engram_id: Optional[str] = None,
+        tags: list | None = None,
+        engram_id: str | None = None,
     ) -> str:
         """Create a long_question (long_question) engram from a raw
         engram_long_question_v1 output dict (LONG_QUESTION_SCHEMA's output —
@@ -314,8 +345,13 @@ class EngramsMixin:
         conn = self._get_conn()
         try:
             eid = self._create_engram_row(
-                conn, note_id, bubble_id, EngramType.LONG_QUESTION,
-                target_cognitive_level, tags, engram_id,
+                conn,
+                note_id,
+                bubble_id,
+                EngramType.LONG_QUESTION,
+                target_cognitive_level,
+                tags,
+                engram_id,
             )
             self._insert_typed_content(conn, eid, EngramType.LONG_QUESTION, data)
             conn.commit()
@@ -337,12 +373,14 @@ class EngramsMixin:
     ) -> None:
         content_codecs.insert_typed_content(conn, engram_id, etype, data)
 
-    def _load_content(self, conn: sqlite3.Connection, engram_id: str, etype: EngramType):
+    def _load_content(
+        self, conn: sqlite3.Connection, engram_id: str, etype: EngramType
+    ):
         return content_codecs.load_content(conn, engram_id, etype)
 
     def _row_to_engram(self, conn: sqlite3.Connection, row: sqlite3.Row) -> Engram:
         etype = EngramType(row["type"])
-        return Engram(
+        engram = Engram(
             id=row["id"],
             bubble_id=row["bubble_id"],
             note_id=row["note_id"],
@@ -354,3 +392,8 @@ class EngramsMixin:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+        if "due_at" in row.keys():
+            engram.due_at = row["due_at"]
+            engram.state = row["mastery_state"]
+
+        return engram

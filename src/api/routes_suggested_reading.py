@@ -10,7 +10,6 @@ Accept/dismiss + external providers arrive in later phases.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
@@ -21,9 +20,8 @@ from cerebrum_core.user_context_inator import (
     get_current_user_id,
 )
 from common import license_policy_inator as license_policy
-from common.cache_inator import AnalysisCacheInator
 from common.file_util_inator import CerebrumPaths
-from notes.note_util_inator import _load_note
+from notes.note_util_inator import _load_note, read_note_overview
 
 logger = logging.getLogger(__name__)
 
@@ -33,16 +31,18 @@ router_suggested_reading = APIRouter(
 
 
 def _load_overview(bubble_id: str, note_id: str):
-    """(note_overview, resolved_note_id) for the note's current cached analysis,
-    or (None, note_id) if the note or its analysis isn't available yet."""
+    """(note_overview, resolved_note_id) for the note's current analysis, or
+    (None, note_id) if the note or its analysis isn't available yet.
+
+    Reads `manifest.json["overview"]` — the cross-chunk synthesis written by
+    _run_chunk_analysis. Not a chunk cache file: chunks carry findings only,
+    so there is no per-chunk overview to seed a search from."""
     try:
         filename = note_id if note_id.endswith(".json") else f"{note_id}.json"
         notes_dir = CerebrumPaths().note_root_dir(bubble_id)
         note = _load_note(notes_dir, filename)
-        overview = AnalysisCacheInator(
-            bubble_id=bubble_id, note_id=note.note_id
-        ).get_cached_overview(note.manifest.content_version)
-        return overview, note.note_id
+        overview = read_note_overview(notes_dir, filename) or note.manifest.overview
+        return overview or None, note.note_id
     except Exception as e:
         logger.info(
             "suggested-reading: no analysis overview for %s/%s: %s",
@@ -106,7 +106,7 @@ def suggest_for_note(
 @router_suggested_reading.get("/list")
 def list_suggestions(
     request: Request,
-    seed_ref: Optional[str] = None,
+    seed_ref: str | None = None,
     user_id: str = Depends(get_current_user_id),
 ):
     """Read back a user's persisted suggestions (optionally for one seed)."""

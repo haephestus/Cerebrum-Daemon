@@ -19,7 +19,7 @@ class UsersMixin:
         name: str,
         email: str,
         password_hash: str,
-        settings: Optional[dict] = None,
+        settings: dict | None = None,
     ) -> None:
         """
         Register a new user, or no-op if the id already exists.
@@ -55,7 +55,7 @@ class UsersMixin:
             finally:
                 conn.close()
 
-    def get_user(self, user_id: str) -> Optional[dict]:
+    def get_user(self, user_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute(
@@ -65,7 +65,7 @@ class UsersMixin:
             conn.close()
         return dict(row) if row else None
 
-    def get_user_by_email(self, email: str) -> Optional[dict]:
+    def get_user_by_email(self, email: str) -> dict | None:
         """Look up a user by their (unique) email, including password_hash.
         Used only by the login route to verify credentials — callers must not
         return the raw dict to clients, since it carries the hash."""

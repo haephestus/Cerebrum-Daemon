@@ -1,7 +1,6 @@
-import json
 import logging
 import re
-from typing import Optional
+from dataclasses import asdict
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -49,17 +48,17 @@ class AnalysisResponse(BaseModel):
     status: str
     cached: bool
     version: float
-    analysis: Optional[list[dict]] = None
-    message: Optional[str] = None
+    analysis: list[dict] | None = None
+    message: str | None = None
 
 
 class CacheStatusResponse(BaseModel):
     exists: bool
     is_current: bool
-    cached_version: Optional[float] = None
+    cached_version: float | None = None
     current_version: float
     needs_update: bool
-    cached_at: Optional[str] = None
+    cached_at: str | None = None
 
 
 def chunking_task(bubble_id: str, note_id: str) -> dict:
@@ -249,7 +248,7 @@ def invalidate_analysis_cache(bubble_id: str, filename: str):
 # ============================================================================
 # CACHE MANAGEMENT
 # ============================================================================
-def _collect_page_analyses(bubble_id: str, note_id: str) -> Optional[dict]:
+def _collect_page_analyses(bubble_id: str, note_id: str) -> dict | None:
     """Read the CANONICAL per-page analysis (pages/<page_id>/analysis.json) +
     the note overview (manifest.json) and shape it for the client:
 
@@ -288,6 +287,7 @@ def _collect_page_analyses(bubble_id: str, note_id: str) -> Optional[dict]:
                             "chunk_id": ch.get("chunk_id"),
                             "chunk_excerpt": ch.get("chunk_excerpt", ""),
                             "findings": ch.get("findings", []),
+                            "context_refs": ch.get("context_refs", []),
                         }
                     ],
                 }
@@ -315,7 +315,7 @@ def get_cached_note_analysis(
     return data["chunks"]
 
 
-def _attach_block_refs(note_id: str, chunks: Optional[list]) -> None:
+def _attach_block_refs(note_id: str, chunks: list | None) -> None:
     """Stamp each chunk in-place with the block ids it covers
     (`source_block_ids`), joined from the chunk↔block registry table by the
     chunk's global `chunk_index`. This lets the client map a chunk's analysis
@@ -356,8 +356,8 @@ def _attach_block_refs(note_id: str, chunks: Optional[list]) -> None:
 def get_full_cached_analysis(
     bubble_id: str,
     note_id: str,
-    current_version: Optional[float] = None,
-) -> Optional[dict]:
+    current_version: float | None = None,
+) -> dict | None:
     """
     Return whatever analysis is cached (chunk_diagnostics + note_overview),
     regardless of the note's current content_version. Pass current_version
@@ -457,8 +457,6 @@ def _sanitize_for_presentation(engram: Engram) -> dict:
     role-gate include_answers or change which fields are stripped, coordinate with
     the client (engram_models.dart parses correct_option / expected_answer /
     mark_scheme; mcq.dart grades offline off correct_option)."""
-    from dataclasses import asdict
-
     content = asdict(engram.content)
 
     if engram.type == EngramType.MCQ:
@@ -481,6 +479,8 @@ def _sanitize_for_presentation(engram: Engram) -> dict:
         "target_cognitive_level": engram.target_cognitive_level,
         "tags": engram.tags,
         "content": content,
+        "due_at": engram.due_at,
+        "state": engram.state,
     }
 
 
@@ -492,10 +492,29 @@ class EngramGenerationRequest(BaseModel):
 def list_engrams(
     request: Request,
     user_id: str = Depends(get_current_user_id),
-    state: Optional[str] = Query(None, description="Filter by due date"),
-    bubble_id: Optional[str] = Query(None, description="Filter to a specific bubble"),
-    note_id: Optional[str] = Query(
+    note_id: str | None = Query(
         None, description="Filter to a specific note (requires bubble_id)"
+    ),
+    bubble_id: str | None = Query(None, description="Filter to a specific bubble"),
+    topic: str | None = Query(None, description="Filter by topic name"),
+    state: str | None = Query(None, description="Filter by mastery state"),
+    severity: str | None = Query(
+        None,
+        description=(
+            "Filter by severity (high|medium|low). Matches engrams where ANY "
+            "content question carries this severity."
+        ),
+    ),
+    cognitive_level: int | None = Query(
+        None,
+        ge=1,
+        le=7,
+        description="Filter by target_cognitive_level (1-7)",
+    ),
+    engram_type: str | None = Query(
+        None,
+        alias="type",
+        description="Filter by engram type (mcq|flashcard|short_question|long_question)",
     ),
     include_answers: bool = Query(
         False, description="Include answer-bearing fields (review/admin use only)"
@@ -506,6 +525,10 @@ def list_engrams(
       - no params            -> all engrams, every bubble/note
       - bubble_id only       -> all engrams in that bubble
       - bubble_id + note_id  -> engrams for that specific note
+
+    Scope and attribute filters AND together: bubble_id/note_id/topic select
+    where, state/severity/type/cognitive_level narrow what's returned (e.g.
+    ?bubble_id=x&severity=high&type=mcq&cognitive_level=3).
 
     By default, answer-bearing fields are stripped so this is safe to
     serve directly to a student. Pass include_answers=true for a
@@ -526,20 +549,41 @@ def list_engrams(
                 status_code=400,
                 detail=f"bubble_id {bubble_id} does not match note's bubble {note.get('bubble_id')}",
             )
-        engrams = repo.get_note_engrams(note_id, user_id, state)
         scope = {"bubble_id": bubble_id, "note_id": note_id}
-
     elif bubble_id is not None:
-        engrams = repo.get_bubble_engrams(bubble_id, user_id, state)
         scope = {"bubble_id": bubble_id}
-
     else:
-        engrams = repo.get_all_engrams(user_id)
         scope = {}
 
-    if include_answers:
-        from dataclasses import asdict
+    if severity is not None and severity not in ("high", "medium", "low"):
+        raise HTTPException(
+            status_code=400, detail="severity must be one of: high, medium, low"
+        )
+    if engram_type is not None:
+        if engram_type not in (
+            "mcq",
+            "flashcard",
+            "short_question",
+            "long_question",
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="type must be one of: mcq, flashcard, short_question, long_question",
+            )
+        engram_type = EngramType(engram_type)
 
+    engrams = repo.get_engrams(
+        user_id=user_id,
+        note_id=note_id,
+        bubble_id=bubble_id,
+        topic=topic,
+        state=state,
+        severity=severity,
+        cognitive_level=cognitive_level,
+        engram_type=engram_type,
+    )
+
+    if include_answers:
         payload = [asdict(e) for e in engrams]
     else:
         payload = [_sanitize_for_presentation(e) for e in engrams]
@@ -615,7 +659,7 @@ def list_topic_engrams(
 ):
     """Read-only: engrams generated so far for a topic."""
     repo = request.app.state.note_registry
-    engrams = repo.get_topic_engrams(user_id=user_id, topic=topic)
+    engrams = repo.get_engrams(user_id=user_id, topic=topic)
     return {"topic": topic, "count": len(engrams), "engrams": engrams}
 
 
@@ -640,15 +684,15 @@ def list_topic_engrams(
 class MCQSubmission(BaseModel):
     selected_option: str
     target_cognitive_level: int = 1
-    attempt_id: Optional[str] = None
-    attempted_at: Optional[str] = None
+    attempt_id: str | None = None
+    attempted_at: str | None = None
 
 
 class FlashcardSubmission(BaseModel):
     self_rating: str
     target_cognitive_level: int = 1
-    attempt_id: Optional[str] = None
-    attempted_at: Optional[str] = None
+    attempt_id: str | None = None
+    attempted_at: str | None = None
 
 
 class ShortQuestionResponseItem(BaseModel):
@@ -659,15 +703,15 @@ class ShortQuestionResponseItem(BaseModel):
 class ShortQuestionSubmission(BaseModel):
     responses: list[ShortQuestionResponseItem]
     target_cognitive_level: int = 1
-    attempt_id: Optional[str] = None
-    attempted_at: Optional[str] = None
+    attempt_id: str | None = None
+    attempted_at: str | None = None
 
 
 class LongQuestionSubmission(BaseModel):
     raw_answer: str
     target_cognitive_level: int = 1
-    attempt_id: Optional[str] = None
-    attempted_at: Optional[str] = None
+    attempt_id: str | None = None
+    attempted_at: str | None = None
 
 
 @router_learn.post("/engrams/mcq/{engram_id}/submit")
@@ -805,7 +849,7 @@ def get_grading_job_status(
 def get_next_engram(
     engram_type: str,
     request: Request,
-    topic: Optional[str] = None,
+    topic: str | None = None,
     user_id: str = Depends(get_current_user_id),
 ):
     fetchers = {

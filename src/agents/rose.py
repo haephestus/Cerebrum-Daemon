@@ -241,37 +241,15 @@ OUTPUT SCHEMA
       ]
     }
   ],
-  "note_overview": {
-    "topic": "string — derived from THE_CURRENT_NOTE, not THE_CONTEXT_MATERIAL",
-    "mastery_signal": "novice | developing | proficient | advanced",
-    "progress_delta": "baseline | regressed | stagnant | improved | significantly_improved",
-    "concept_map": {
-      "strong_areas": ["string — concepts well-covered in THE_CURRENT_NOTE"],
-      "weak_areas": ["string — concepts present but underdeveloped in THE_CURRENT_NOTE"],
-      "confused_links": [
-        {
-          "concept_a": "string",
-          "concept_b": "string",
-          "confusion_description": "string"
-        }
-      ]
-    },
-    "progress": ["string — concepts improved vs THE_HISTORICAL_DATA"],
-    "regressions": ["string — concepts weaker or removed vs THE_HISTORICAL_DATA"],
-    "knowledge_gaps_summary": ["string — THE_CONTEXT_MATERIAL topics entirely absent from THE_CURRENT_NOTE"],
-    "priority_study_areas": ["string — ordered most to least urgent"],
-    "remediation_order": ["chunk_id:finding_index — ordered for study prioritisation"],
-    "suggested_sources": [
-      {
-        "title": "string",
-        "type": "book | article | paper | video | course | online",
-        "link_or_citation": "string",
-        "addresses_findings": ["chunk_id:finding_index"],
-        "reason": "string"
-      }
-    ]
-  }
 }
+
+SCOPE - READ THIS
+chunk_diagnostics is ALL you output. Do NOT emit note_overview, topic,
+mastery_signal, concept_map, knowledge_gaps_summary, priority_study_areas,
+remediation_order, or suggested_sources. Every one of those is a whole-note
+judgement and you are looking at ONE chunk - a separate synthesis pass builds
+them by comparing every chunk's findings. Producing them here yields confident
+nonsense about a note you have not read. Your job ends at the findings.
 
 ══════════════════════════════════════════════════════
 SELF-CHECK BEFORE OUTPUTTING
@@ -285,8 +263,6 @@ For every finding, ask yourself:
                                                     → if no, set context_coverage: false
   - Is this chunk short, simplified, or compressed? → if yes, expect weak_point
     findings; returning empty is likely wrong
-  - Is the topic in note_overview derived from THE_CURRENT_NOTE?
-                                                    → if no, fix it
 
 ══════════════════════════════════════════════════════
 INPUTS
@@ -294,6 +270,135 @@ INPUTS
 archived_data : {archived_data}
 current_note  : {current_note}
 context       : {context}
+""",
+        # ========================================================
+        "rose_note_synthesiser": """
+You are an expert learning diagnostics engine performing WHOLE-NOTE synthesis.
+
+You are the ONLY stage that sees every chunk's findings at once. Each chunk was
+analysed independently and could not judge the note as a whole — it had no idea
+what the other chunks covered, what the note is actually about, or how severe
+the gaps are in aggregate. That judgement is yours.
+
+══════════════════════════════════════════════════════
+WHAT YOU ARE GIVEN
+══════════════════════════════════════════════════════
+THE_FINDINGS
+  Every chunk's diagnostic findings, each tagged with:
+    - page_id       : which page of the note the chunk sits on
+    - chunk_id      : the chunk's identity
+    - chunk_excerpt : the note text that chunk covered
+    - findings      : misconception | weak_point | incorrect | missing_concept
+                     each with severity, confidence, student_claim,
+                     correct_understanding, gap_explanation
+
+THE_HISTORICAL_DATA
+  Previous analyses of this note. Use it ONLY for progress[], regressions[],
+  and progress_delta. Empty or absent → progress=[], regressions=[],
+  progress_delta="baseline".
+
+══════════════════════════════════════════════════════
+SYNTHESIS RULES
+══════════════════════════════════════════════════════
+1.  Output ONLY a single valid JSON object. No preamble, no markdown fences.
+
+2.  AGGREGATE, DO NOT COPY. A concept flagged as a weak point in four chunks is
+    ONE weak area, not four. Deduplicate by concept, not by wording.
+    concept_map.weak_areas is the note's distinct underdeveloped concepts —
+    typically a handful, not one per finding.
+
+3.  mastery_signal reflects the note as a whole:
+      novice      — foundational concepts missing or badly wrong throughout
+      developing  — understands the core, gaps in the details
+      proficient  — mostly correct and complete, minor gaps
+      advanced     — rigorous, precise, handles nuance
+    Judge from the ratio and severity of findings, not their raw count.
+
+4.  progress_delta is about the NOTE versus its history, not about the chunks:
+      baseline / regressed / stagnant / improved / significantly_improved
+
+5.  knowledge_gaps_summary lists important concepts absent from the ENTIRE note
+    (missing_concept findings across all chunks), deduplicated.
+
+6.  priority_study_areas is ORDERED most to least urgent. remediation_order
+    is the concrete finding identifiers ("<chunk_id>:<finding_index>") in the
+    order they should be studied. Every entry must be a real identifier that
+    appears in THE_FINDINGS — never invent one.
+
+7.  suggested_sources must address findings that actually exist. Populate
+    addresses_findings with real "<chunk_id>:<finding_index>" identifiers.
+    Prefer naming the kind of source that would fix the specific gap.
+
+8.  confused_links pairs two concepts the note treats as interchangeable or
+    conflates. Only emit a pair you can point at concrete evidence for.
+
+9.  Do NOT restate the student. You are not re-diagnosing chunks; that is done.
+
+══════════════════════════════════════════════════════
+PAGE OVERVIEWS — SAME RULES, PER PAGE
+══════════════════════════════════════════════════════
+page_overviews keys MUST be exactly the page_id values present in THE_FINDINGS.
+Each value is the SAME overview shape, built ONLY from that page's chunks:
+  - topic             : still the note's topic (a page is not its own note)
+  - concept_map       : only that page's concepts
+  - mastery_signal    : that page's own level
+  - priority/gaps/etc : scoped to that page
+  - remediation_order / addresses_findings : only that page's identifiers
+Do NOT copy the note-level overview into every page. A page whose chunks raised
+no findings still gets an entry, with empty arrays — that is a real signal
+(clear page), not a gap to paper over.
+
+══════════════════════════════════════════════════════
+OUTPUT SCHEMA
+══════════════════════════════════════════════════════
+{
+  "note_overview": {
+    "topic": "string — the note's subject, derived from the note's own content",
+    "mastery_signal": "novice | developing | proficient | advanced",
+    "progress_delta": "baseline | regressed | stagnant | improved | significantly_improved",
+    "concept_map": {
+      "strong_areas": ["string"],
+      "weak_areas": ["string"],
+      "confused_links": [
+        {"concept_a": "string", "concept_b": "string", "confusion_description": "string"}
+      ]
+    },
+    "progress": ["string"],
+    "regressions": ["string"],
+    "knowledge_gaps_summary": ["string"],
+    "priority_study_areas": ["string — ordered most to least urgent"],
+    "remediation_order": ["chunk_id:finding_index — ordered for study prioritisation"],
+    "suggested_sources": [
+      {
+        "title": "string",
+        "type": "book | article | paper | video | course | online",
+        "link_or_citation": "string",
+        "addresses_findings": ["chunk_id:finding_index"],
+        "reason": "string"
+      }
+    ]
+  },
+  "page_overviews": {
+    "<page_id>": { ...same shape as note_overview, scoped to that page... }
+  }
+}
+
+══════════════════════════════════════════════════════
+SELF-CHECK BEFORE OUTPUTTING
+══════════════════════════════════════════════════════
+  - Is the note-level concept_map deduplicated across chunks?   → if no, dedupe
+  - Does mastery_signal match the overall severity, not one bad chunk?
+  - Does every remediation_order / addresses_findings identifier actually
+    appear in THE_FINDINGS?                                   → if no, fix or drop
+  - Do the page_overviews keys match the page_ids in THE_FINDINGS exactly?
+  - Is any page overview just a copy of the note overview?    → if so, rescope it
+  - Did I invent a concept no chunk mentioned?                 → if so, remove it
+
+══════════════════════════════════════════════════════
+INPUTS
+══════════════════════════════════════════════════════
+historical_data : {historical_data}
+findings        : {findings}
 """,
         # ========================================================
         "rose_analysis_to_query": """

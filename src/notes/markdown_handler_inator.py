@@ -18,9 +18,9 @@ from langchain_text_splitters import (
 
 from agents.rose import RosePrompts
 from cerebrum_core.constants import DEFAULT_CHAT_MODEL
-from models.model_inator import FileMetadata
 from cerebrum_core.user_inator import ConfigManager
 from common.file_util_inator import CerebrumPaths
+from models.model_inator import FileMetadata
 
 os.makedirs("./logs", exist_ok=True)
 logging.basicConfig(
@@ -45,7 +45,7 @@ class MarkdownConverter:
         self.fingerprint = self._fingerprint_inator(filepath)
         self.pdf_metadata = self._extract_pdf_metadata(filepath)
 
-    def convert(self, metadata: Optional[dict]) -> tuple[Path, FileMetadata]:
+    def convert(self, metadata: dict | None) -> tuple[Path, FileMetadata]:
         """
         Convert PDF to markdown with LLM-sanitized metadata.
         Also emits a sidecar .pageoffsets.json mapping markdown byte ranges to PDF page numbers.
@@ -378,9 +378,7 @@ class MarkdownConverter:
             return []
 
         toc = [
-            [level, title, page]
-            for (level, title, page) in raw
-            if page and page > 0
+            [level, title, page] for (level, title, page) in raw if page and page > 0
         ]
         logger.info(f"Extracted TOC: {len(toc)} entries")
         return toc
@@ -420,10 +418,9 @@ class MarkdownConverter:
                     if not bbox:
                         continue
                     x0, y0, x1, y1 = bbox
-                    if (
-                        (x1 - x0) < self._MIN_FIGURE_PT
-                        or (y1 - y0) < self._MIN_FIGURE_PT
-                    ):
+                    if (x1 - x0) < self._MIN_FIGURE_PT or (
+                        y1 - y0
+                    ) < self._MIN_FIGURE_PT:
                         continue
                     figures.append(
                         {
@@ -485,10 +482,10 @@ class MarkdownChunker:
         self,
         markdown_text: str,
         *,
-        file_fingerprint: Optional[str] = None,
-        note_id: Optional[str] = None,
+        file_fingerprint: str | None = None,
+        note_id: str | None = None,
         page_offsets: Optional[list[tuple[int, int, int]]] = None,
-        toc: Optional[list] = None,
+        toc: list | None = None,
         exam_mode: bool = False,
     ):
         if file_fingerprint:
@@ -625,9 +622,7 @@ class MarkdownChunker:
             # embedded outline.
             section_path_list = resolve_toc_path(toc, page_start) if toc else []
             section_path_json = json.dumps(section_path_list)
-            chapter_title = (
-                section_path_list[0]["title"] if section_path_list else None
-            )
+            chapter_title = section_path_list[0]["title"] if section_path_list else None
             section_title = (
                 section_path_list[-1]["title"] if section_path_list else None
             )
@@ -752,9 +747,7 @@ class MarkdownChunker:
     # rather than "QUESTION 1". Only trusted when the numbers run 1,2,3…
     _NUMERIC_HEADER_RE = re.compile(r"^[ \t>*_#]*(\d+)[.)][ \t]+\S", re.MULTILINE)
     # End-of-line sub-part marks: "(3)" possibly wrapped in bold markers.
-    _MARK_PAREN_RE = re.compile(
-        r"[（(]\s*(\d{1,3})\s*[)）][ \t*_]*$", re.MULTILINE
-    )
+    _MARK_PAREN_RE = re.compile(r"[（(]\s*(\d{1,3})\s*[)）][ \t*_]*$", re.MULTILINE)
     # Explicit bracketed question total: "[25]".
     _MARK_TOTAL_RE = re.compile(r"[\[【]\s*(\d{1,3})\s*[\]】]")
 

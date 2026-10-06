@@ -4,8 +4,8 @@ cerebrum_core.engrams.storage.note_engram_repository.mastery
 Per-engram mastery (engram_mastery) and topic-level aggregate mastery
 (topic_mastery). These implement the MasteryRepository ABC's
 mastery-facing methods: get_topic_masteries, upsert_topic_mastery,
-get_topic_mastery (get_topic_engrams lives in engrams.py, since it reads
-the engrams table, not engram_mastery/topic_mastery).
+get_topic_mastery (the filterable engram lookup lives in engrams.py, since
+it reads the engrams table, not engram_mastery/topic_mastery).
 """
 
 from __future__ import annotations

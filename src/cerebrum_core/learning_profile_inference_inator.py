@@ -59,15 +59,16 @@ def _saturate(x: float, half: float) -> float:
 # --------------------------------------------------------------------------- #
 # STRUCTURAL: note analysis
 # --------------------------------------------------------------------------- #
-def structural_note_analysis(analysis: dict, ref: str) -> list[dict]:
-    """Deterministic axis pulls from an analysis blob's STRUCTURED fields.
+def structural_note_analysis(overview: dict, ref: str) -> list[dict]:
+    """Deterministic axis pulls from a note overview's STRUCTURED fields.
 
-    `analysis` is the inner analysis object ({note_overview, chunk_diagnostics}).
+    `overview` is the note-level overview (manifest.json["overview"]) produced
+    by the synthesis pass. It is a note-level fact, so it is read directly
+    rather than dug out of a per-chunk analysis blob.
     Currently reads only concept_map.confused_links; gap_explanation nuance is
     deliberately left to the LLM enrichment pass.
     """
-    overview = (analysis or {}).get("note_overview") or {}
-    cmap = overview.get("concept_map") or {}
+    cmap = (overview or {}).get("concept_map") or {}
     confused = cmap.get("confused_links") or []
     n = len(confused)
     if n <= 0:
@@ -138,7 +139,7 @@ def structural_engram_performance(topic_masteries: Iterable[dict]) -> list[dict]
 # --------------------------------------------------------------------------- #
 # OPTIONAL: LLM enrichment seam (Hybrid)
 # --------------------------------------------------------------------------- #
-def llm_enrich_note_analysis(analysis: dict, ref: str) -> list[dict]:
+def llm_enrich_note_analysis(overview: dict, ref: str) -> list[dict]:
     """Optional nuance pass over free-text gap_explanations. Off by default.
 
     TODO: implement via models.model_inator — prompt with the AXES definitions
@@ -154,14 +155,16 @@ def llm_enrich_note_analysis(analysis: dict, ref: str) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # Combiners + drivers
 # --------------------------------------------------------------------------- #
-def note_analysis_evidence(analysis: dict, ref: str) -> list[dict]:
-    return structural_note_analysis(analysis, ref) + llm_enrich_note_analysis(analysis, ref)
+def note_analysis_evidence(overview: dict, ref: str) -> list[dict]:
+    return structural_note_analysis(overview, ref) + llm_enrich_note_analysis(overview, ref)
 
 
-def apply_note_analysis(repo, user_id: str, analysis: dict, note_id: str) -> list[dict]:
+def apply_note_analysis(repo, user_id: str, overview: dict, note_id: str) -> list[dict]:
     """Recompute + persist a note's contribution to the inferred profile.
-    Idempotent: replaces any prior evidence for this (note_analysis, note_id)."""
-    rows = note_analysis_evidence(analysis, ref=note_id)
+    Idempotent: replaces any prior evidence for this (note_analysis, note_id).
+
+    `overview` is the note's synthesised overview (manifest.json["overview"])."""
+    rows = note_analysis_evidence(overview, ref=note_id)
     repo.replace_evidence_for_ref(user_id, SOURCE_NOTE_ANALYSIS, note_id, rows)
     return rows
 

@@ -17,9 +17,9 @@ class _FileChunkRecordInator:
     byte_end: int
     token_count: int
     chunk_type: str
-    parent_chunk_index: Optional[int]
-    pdf_page_start: Optional[int]
-    pdf_page_end: Optional[int]
+    parent_chunk_index: int | None
+    pdf_page_start: int | None
+    pdf_page_end: int | None
     embedded: int
 
 
@@ -228,7 +228,7 @@ class FileChunkRegisterInator:
     # --------------------------------------------------
     def get_chunk(
         self, file_fingerprint: str, chunk_index: int
-    ) -> Optional[dict]:
+    ) -> dict | None:
         """
         Resolve a (file_fingerprint, chunk_index) — the identifiers a search
         result / LLM citation carries — to its structural coordinates

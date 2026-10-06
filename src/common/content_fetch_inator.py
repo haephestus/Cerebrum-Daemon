@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 _UA = "Cerebrum-Daemon/dev (research/study assistant)"
 
 
-def fetch_as_markdown(url: str, timeout: float = 25.0) -> Optional[str]:
+def fetch_as_markdown(url: str, timeout: float = 25.0) -> str | None:
     if not url:
         return None
     try:
@@ -35,7 +35,7 @@ def fetch_as_markdown(url: str, timeout: float = 25.0) -> Optional[str]:
     return _html_to_markdown(r.text)
 
 
-def _pdf_to_markdown(data: bytes) -> Optional[str]:
+def _pdf_to_markdown(data: bytes) -> str | None:
     try:
         import pymupdf
         import pymupdf4llm
@@ -47,7 +47,7 @@ def _pdf_to_markdown(data: bytes) -> Optional[str]:
         return None
 
 
-def _html_to_markdown(html: str) -> Optional[str]:
+def _html_to_markdown(html: str) -> str | None:
     try:
         import trafilatura
     except ImportError:

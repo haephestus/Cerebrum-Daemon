@@ -37,7 +37,7 @@ NIX_CC='/nix/store/qd70v8g0561vm8m33kmnp79z00cgyi5n-gcc-wrapper-15.2.0'
 export NIX_CC
 NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu='1'
 export NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu
-NIX_CFLAGS_COMPILE=' -frandom-seed=gf024dvf7k -isystem /nix/store/vbqakw4shfcbmdxs6kkp3jmp9k5br94y-zstd-1.5.7-dev/include -isystem /nix/store/0r6k8xa2kgqyp3r4v2w7yrb80ma2iawm-python3-3.13.12/include -isystem /nix/store/r2bq2nhjw1dixmhqydbsl1mp8dsl25s1-pdfium-binaries-7749/include -isystem /nix/store/0zkrhb2g92d8yqk67vbh50mni1ax7gpj-tesseract-5.5.2/include -isystem /nix/store/l7nryi3685lc6di1wbyfmb5q3v3xmfqz-ghostscript-with-X-10.06.0/include -isystem /nix/store/vbqakw4shfcbmdxs6kkp3jmp9k5br94y-zstd-1.5.7-dev/include -isystem /nix/store/0r6k8xa2kgqyp3r4v2w7yrb80ma2iawm-python3-3.13.12/include -isystem /nix/store/r2bq2nhjw1dixmhqydbsl1mp8dsl25s1-pdfium-binaries-7749/include -isystem /nix/store/0zkrhb2g92d8yqk67vbh50mni1ax7gpj-tesseract-5.5.2/include -isystem /nix/store/l7nryi3685lc6di1wbyfmb5q3v3xmfqz-ghostscript-with-X-10.06.0/include'
+NIX_CFLAGS_COMPILE=' -frandom-seed=2bicdq6g8q -isystem /nix/store/vbqakw4shfcbmdxs6kkp3jmp9k5br94y-zstd-1.5.7-dev/include -isystem /nix/store/0r6k8xa2kgqyp3r4v2w7yrb80ma2iawm-python3-3.13.12/include -isystem /nix/store/r2bq2nhjw1dixmhqydbsl1mp8dsl25s1-pdfium-binaries-7749/include -isystem /nix/store/0zkrhb2g92d8yqk67vbh50mni1ax7gpj-tesseract-5.5.2/include -isystem /nix/store/l7nryi3685lc6di1wbyfmb5q3v3xmfqz-ghostscript-with-X-10.06.0/include -isystem /nix/store/vbqakw4shfcbmdxs6kkp3jmp9k5br94y-zstd-1.5.7-dev/include -isystem /nix/store/0r6k8xa2kgqyp3r4v2w7yrb80ma2iawm-python3-3.13.12/include -isystem /nix/store/r2bq2nhjw1dixmhqydbsl1mp8dsl25s1-pdfium-binaries-7749/include -isystem /nix/store/0zkrhb2g92d8yqk67vbh50mni1ax7gpj-tesseract-5.5.2/include -isystem /nix/store/l7nryi3685lc6di1wbyfmb5q3v3xmfqz-ghostscript-with-X-10.06.0/include'
 export NIX_CFLAGS_COMPILE
 NIX_ENFORCE_NO_NATIVE='1'
 export NIX_ENFORCE_NO_NATIVE
@@ -191,7 +191,7 @@ export propagatedNativeBuildInputs
 declare -a propagatedTargetDepFiles=('propagated-target-target-deps' )
 shell='/nix/store/i27rhb3nr65rkrwz36bchkwmav6ggsmn-bash-5.3p9/bin/bash'
 export shell
-shellHook='# Added tesseract pathing and shared libraries so PyMuPDF & OCRmyPDF do not throw crashes
+shellHook='# tesseract pathing + shared libs so PyMuPDF & OCRmyPDF don'\''t crash.
 export LD_LIBRARY_PATH=/nix/store/si4q3zks5mn5jhzzyri9hhd3cv789vlm-gcc-15.2.0-lib/lib:/nix/store/91jddg4g6788ilnk3kww8j8jhxhzk6d3-zstd-1.5.7-bin/lib:/nix/store/0zkrhb2g92d8yqk67vbh50mni1ax7gpj-tesseract-5.5.2/lib:$LD_LIBRARY_PATH
 export TESSDATA_PREFIX="/nix/store/0zkrhb2g92d8yqk67vbh50mni1ax7gpj-tesseract-5.5.2/share/tessdata"
 

@@ -54,23 +54,73 @@ GRADING_SCHEMA: dict = {
     "max_tokens": 1500,
     "system": "You are an academic examiner. Always respond with valid JSON only.",
     "output": {
-        "overallScore": "float (0.0-1.0)",
-        "dimensionScores": {
-            "accuracy": "float (0.0-1.0)",
-            "depth": "float (0.0-1.0)",
-            "reasoning": "float (0.0-1.0)",
-            "connections": "float (0.0-1.0)",
-            "originality": "float (0.0-1.0)",
-            "precision": "float (0.0-1.0)",
-            "awarenessOfLimits": "float (0.0-1.0)",
+        "type": "object",
+        "required": [
+            "overallScore",
+            "dimensionScores",
+            "levelDemonstrated",
+            "conceptsDemonstrated",
+            "conceptsMissed",
+            "misconceptions",
+            "regressionFromLast",
+            "suggestedNextLevel",
+            "feedback",
+        ],
+        "properties": {
+            "overallScore": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 1.0,
+            },
+            "dimensionScores": {
+                "type": "object",
+                "required": [
+                    "accuracy",
+                    "depth",
+                    "reasoning",
+                    "connections",
+                    "originality",
+                    "precision",
+                    "awarenessOfLimits",
+                ],
+                "properties": {
+                    "accuracy": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "depth": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "reasoning": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "connections": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "originality": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "precision": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "awarenessOfLimits": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "maximum": 1.0,
+                    },
+                },
+            },
+            "levelDemonstrated": {"type": "integer", "minimum": 1, "maximum": 7},
+            "conceptsDemonstrated": {
+                "type": "array",
+                "items": {"type": "string"},
+            },
+            "conceptsMissed": {
+                "type": "array",
+                "items": {"type": "string"},
+            },
+            "misconceptions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["concept", "description"],
+                    "properties": {
+                        "concept": {"type": "string"},
+                        "description": {"type": "string"},
+                    },
+                },
+            },
+            "regressionFromLast": {"type": "boolean"},
+            "suggestedNextLevel": {"type": "integer", "minimum": 1, "maximum": 7},
+            "feedback": {"type": "string"},
         },
-        "levelDemonstrated": "integer (1-7)",
-        "conceptsDemonstrated": ["string"],
-        "conceptsMissed": ["string"],
-        "misconceptions": [{"concept": "string", "description": "string"}],
-        "regressionFromLast": "boolean",
-        "suggestedNextLevel": "integer (1-7)",
-        "feedback": "string",
     },
 }
 
@@ -239,8 +289,8 @@ def parse_grading_response(raw: str) -> GradingResult:
 async def call_grading_model(
     prompt: str,
     use_cloud: Optional[bool] = None,
-    api_key: Optional[str] = None,
-    schema: Optional[dict] = None,
+    api_key: str | None = None,
+    schema: dict | None = None,
 ) -> str:
     """
     ollama_cloud_call / ollama_local_call are plain synchronous functions
@@ -303,7 +353,7 @@ class GradingPipelineInput:
     mastery: Optional[EngramMastery] = None
     note_chunks: list[str] = None  # type: ignore[assignment]
     past_answers: list[str] = None  # type: ignore[assignment]
-    api_key: Optional[str] = None
+    api_key: str | None = None
     use_cloud: Optional[bool] = None
 
     def __post_init__(self) -> None:
@@ -357,18 +407,51 @@ SHORT_QUESTION_GRADING_SCHEMA: dict = {
     "max_tokens": 2000,
     "system": "You are an academic examiner. Always respond with valid JSON only.",
     "output": {
-        "questions": [
-            {
-                "questionIndex": "integer",
-                "score": "float (0.0-1.0)",
-                "isCorrect": "boolean",
-                "conceptsMissed": ["string"],
-                "misconceptions": [{"concept": "string", "description": "string"}],
-                "feedback": "string",
-            }
+        "type": "object",
+        "required": [
+            "questions",
+            "suggestedNextLevel",
+            "regressionFromLast",
         ],
-        "suggestedNextLevel": "integer (1-7)",
-        "regressionFromLast": "boolean",
+        "properties": {
+            "questions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": [
+                        "questionIndex",
+                        "score",
+                        "isCorrect",
+                        "conceptsMissed",
+                        "misconceptions",
+                        "feedback",
+                    ],
+                    "properties": {
+                        "questionIndex": {"type": "integer"},
+                        "score": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                        "isCorrect": {"type": "boolean"},
+                        "conceptsMissed": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                        "misconceptions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["concept", "description"],
+                                "properties": {
+                                    "concept": {"type": "string"},
+                                    "description": {"type": "string"},
+                                },
+                            },
+                        },
+                        "feedback": {"type": "string"},
+                    },
+                },
+            },
+            "suggestedNextLevel": {"type": "integer", "minimum": 1, "maximum": 7},
+            "regressionFromLast": {"type": "boolean"},
+        },
     },
 }
 
@@ -524,7 +607,7 @@ class ShortQuestionGradingPipelineInput:
     target_cognitive_level: int
     mastery: Optional[EngramMastery] = None
     note_chunks: list[str] = field(default_factory=list)
-    api_key: Optional[str] = None
+    api_key: str | None = None
     use_cloud: Optional[bool] = None
 
 
@@ -602,7 +685,7 @@ async def generate_paraphrase_trap(
     note_chunks: list[str],
     target_cognitive_level: int,
     use_cloud: bool = True,
-    api_key: Optional[str] = None,
+    api_key: str | None = None,
 ) -> str:
     prompt = (
         f"You are creating a paraphrase trap for a cognitive level {target_cognitive_level}/7 question.\n\n"

@@ -45,7 +45,7 @@ class ChunkResult:
     status: Literal["cached", "analysed", "error"]
     analysis: dict = field(default_factory=dict)  # validated against ANALYSIS_SCHEMA
     chunk_metadata: dict = field(default_factory=dict)
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class ChunkAnalyserInator:
@@ -113,6 +113,7 @@ class ChunkAnalyserInator:
         self.retrieved_docs: list[Document] = []
         self.constructed_query: dict = {"routes": []}
         self.translation_results: list[TranslatedQuery] = []
+        self.context_refs: list[dict] = []
 
         # [ADDED] Historical context — loaded once per session, shared across all chunks
         self._archived_data: dict | None = None
@@ -364,6 +365,7 @@ class ChunkAnalyserInator:
                     ],
                     "filled_prompt": filled_prompt,
                 }
+                debug_payload["context_refs"] = self.context_refs
                 debug_cache_file.write_text(
                     json.dumps(debug_payload, indent=2, ensure_ascii=False),
                     encoding="utf-8",
@@ -439,6 +441,7 @@ class ChunkAnalyserInator:
                 self._reset_retrieval_state()
                 continue
 
+            analysis["context_refs"] = self.context_refs
             for diag in chunk_diagnostics:
                 diag["chunk_id"] = authoritative_chunk_id
                 diag["chunk_excerpt"] = authoritative_excerpt
@@ -453,7 +456,7 @@ class ChunkAnalyserInator:
             logging.info(
                 f"[STREAM] Chunk {chunk_index}: analysis complete — "
                 f"diagnostics={len(analysis.get('chunk_diagnostics', []))} "
-                f"mastery={analysis.get('note_overview', {}).get('mastery_signal', '?')}"
+                f"context_refs={len(analysis.get('context_refs', []))}"
             )
 
             self._reset_retrieval_state()
@@ -857,42 +860,80 @@ class ChunkAnalyserInator:
         return self.retrieved_docs
 
     def _build_context(self, top_k: int) -> str:
-        """Deduplicate retrieved docs and pass raw content as context."""
         seen: set[str] = set()
         dedup: list[Document] = []
         for doc in self.retrieved_docs:
             if doc.page_content not in seen:
                 seen.add(doc.page_content)
                 dedup.append(doc)
+        logging.info(
+            f"[CONTEXT] {len(dedup)} unique docs (from {len(self.retrieved_docs)})"
+        )
 
-                logging.info(
-                    f"[CONTEXT] {len(dedup)} unique docs after dedup (from {len(self.retrieved_docs)} total)"
-                )
+        self.context_refs = []  # authoritative location data, side-channel
+        parts: list[str] = []
 
-        parts = []
-        for i, doc in enumerate(dedup[:top_k]):
-            source = (
-                doc.metadata.get("source")
-                or doc.metadata.get("title")
-                or doc.metadata.get("chunk_id")
-                or f"ref_{i + 1}"
-            )
-
+        for doc in dedup[:top_k]:
+            md = doc.metadata or {}
             content = doc.page_content
-            if "-->" in content:
+            # only strip a leading annotation, not any "-->" in the text
+            if content.lstrip().startswith("<!--") and "-->" in content:
                 content = content[content.index("-->") + 3 :].strip()
             if not content:
                 continue
-            parts.append(f"[REF {i + 1} | {source}]\n{doc.page_content}")
-            logging.info(
-                f"[CONTEXT]   ref[{i + 1}] source={source} | {doc.page_content[:120]}"
+
+            ref_no = len(parts) + 1  # stays contiguous even if a doc is skipped
+            # `original_name` is what the vector store actually writes; the
+            # legacy `source`/`title`/`chunk_id` keys are kept as fallbacks for
+            # docs embedded before this was the shape. Anything else is not a
+            # source name — don't invent a plausible-looking one.
+            source = (
+                md.get("original_name")
+                or md.get("source")
+                or md.get("title")
+                or md.get("chunk_id")
             )
+            location = {
+                k: md[k]
+                for k in ("pdf_page_start", "pdf_page_end", "byte_start", "byte_end")
+                if md.get(k) is not None
+            }
+            # The durable identity of a retrieved chunk: the pair
+            # /kb/locate/{file_fingerprint}/{chunk_index} resolves back to the
+            # source document. Carried on every ref so a consumer can re-resolve
+            # the page even if the coordinate snapshot below is absent (older
+            # embeddings, or a chunk with no page attribution).
+            join_key = {
+                k: md[k]
+                for k in ("file_fingerprint", "chunk_index")
+                if md.get(k) is not None
+            }
+            ref = {
+                "ref": ref_no,
+                "source": source or f"ref_{ref_no}",
+                **join_key,
+                **location,
+            }
+            # A ref that carries neither a join key nor coordinates can't be
+            # resolved by the reader — flag it rather than let it pass as a
+            # usable provenance record.
+            if not join_key and not location:
+                ref["unresolved"] = True
+            self.context_refs.append(ref)
 
-        context = "\n\n---\n\n".join(parts)
-        logging.info(f"[CONTEXT] final context: {len(context)} chars")
-        return context
+            header = f"[REF {ref_no} | Source: {source or 'unknown'}"
+            if "pdf_page_start" in location:
+                header += f" | Page: {location['pdf_page_start']}-{location.get('pdf_page_end', location['pdf_page_start'])}"
+            if "byte_start" in location:
+                header += (
+                    f" | Bytes: {location['byte_start']}-{location.get('byte_end')}"
+                )
+            header += "]"
+            parts.append(f"{header}\n{content}")
 
-    def _load_chunk_cache(self, chunk_index: int) -> Optional[dict]:
+        return "\n\n---\n\n".join(parts)
+
+    def _load_chunk_cache(self, chunk_index: int) -> dict | None:
         if self.note is None:
             logging.warning("[CACHE] cannot load - no NoteStorage reference")
             return None
@@ -942,6 +983,7 @@ class ChunkAnalyserInator:
         self.retrieved_docs = []
         self.constructed_query = {"routes": []}
         self.translation_results = []
+        self.context_refs = []
 
     # ------------------------------------------------------------------
     # Utilities

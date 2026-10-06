@@ -245,7 +245,7 @@ async def process_grading_job(
     vector_store: VectorStore,
     embedder: EmbeddingProvider,
     job: GradingJobPayload,
-    api_key: Optional[str] = None,
+    api_key: str | None = None,
     use_cloud: Optional[bool] = None,
     # api_key falls back to ConfigManager's ollama.api_key when None (see
     # ai_grading.call_grading_model). use_cloud is an explicit per-call
@@ -351,7 +351,7 @@ async def process_short_question_grading_job(
     vector_store: VectorStore,
     embedder: EmbeddingProvider,
     job: ShortQuestionGradingJobPayload,
-    api_key: Optional[str] = None,
+    api_key: str | None = None,
     use_cloud: Optional[bool] = None,
 ) -> None:
     logger.info(
@@ -424,7 +424,7 @@ async def run_worker_batch(
     vector_store: VectorStore,
     embedder: EmbeddingProvider,
     loop: WorkerLoop,
-    api_key: Optional[str] = None,
+    api_key: str | None = None,
     use_cloud: Optional[bool] = None,
 ) -> int:
     pending = loop.fetch_pending_jobs(BATCH_SIZE)
@@ -473,7 +473,7 @@ async def run_worker(
     vector_store: VectorStore,
     embedder: EmbeddingProvider,
     loop: WorkerLoop,
-    api_key: Optional[str] = None,
+    api_key: str | None = None,
     use_cloud: Optional[bool] = None,
     poll_interval: int = POLL_INTERVAL,
 ) -> None:

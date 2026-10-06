@@ -51,7 +51,7 @@ def mint_token(user_id: str) -> str:
     return _serializer().dumps(user_id)
 
 
-def read_token(token: str) -> Optional[str]:
+def read_token(token: str) -> str | None:
     """Return the user_id from a valid, unexpired token, else None. Never raises
     on a bad/expired/tampered token — callers treat None as 'not authenticated'."""
     if not token:

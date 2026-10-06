@@ -39,7 +39,7 @@ signature here, so existing call sites only need to change the import:
 
 The mastery/engram side implements the current MasteryRepository ABC
 (mastery_service.py): get_topic_masteries, upsert_topic_mastery,
-get_topic_mastery, get_topic_engrams(user_id, topic).
+get_topic_mastery, get_engrams(user_id, *, topic=...).
 
 Usage (existing connection, e.g. in-memory DB for tests):
     import sqlite3

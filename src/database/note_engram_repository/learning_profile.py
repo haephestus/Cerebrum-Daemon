@@ -73,7 +73,7 @@ class LearningProfileMixin:
         axis: str,
         value: float,
         weight: float = 1.0,
-        ref: Optional[str] = None,
+        ref: str | None = None,
     ) -> None:
         """Append a single behavioural signal to the evidence log."""
         self.add_profile_evidence_batch(
@@ -150,7 +150,7 @@ class LearningProfileMixin:
                 )
 
     def get_profile_evidence(
-        self, user_id: str, axis: Optional[str] = None
+        self, user_id: str, axis: str | None = None
     ) -> list[dict]:
         """The evidence log for a user, oldest first (so callers can also read
         it as a growth trajectory). Optionally filtered to one axis."""

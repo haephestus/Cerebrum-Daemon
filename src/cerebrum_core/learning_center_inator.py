@@ -1,7 +1,6 @@
 import asyncio
-import json
 import logging
-from typing import TYPE_CHECKING, Dict, Optional
+from typing import TYPE_CHECKING
 
 from agents.rose import RosePrompts
 from cerebrum_core.constants import (
@@ -43,8 +42,8 @@ def _fetch_next_engram(
     repo: "mastery_service.MasteryRepository",
     user_id: str,
     engram_type: EngramType,
-    topic: Optional[str] = None,
-) -> Optional[dict]:
+    topic: str | None = None,
+) -> dict | None:
     """Returns the highest-priority due engram of `engram_type` for this
     student, or None if nothing of that type is currently due.
 
@@ -54,7 +53,7 @@ def _fetch_next_engram(
     """
     masteries = repo.get_all_due_masteries(user_id)
     if topic is not None:
-        topic_engram_ids = {e.id for e in repo.get_topic_engrams(user_id, topic)}
+        topic_engram_ids = {e.id for e in repo.get_engrams(user_id, topic=topic)}
         masteries = [m for m in masteries if m.engram_id in topic_engram_ids]
 
     for queued in build_study_queue(masteries):
@@ -72,38 +71,38 @@ def _fetch_next_engram(
 def fetch_flashcards(
     repo: "mastery_service.MasteryRepository",
     user_id: str,
-    topic: Optional[str] = None,
-) -> Optional[dict]:
+    topic: str | None = None,
+) -> dict | None:
     return _fetch_next_engram(repo, user_id, EngramType.FLASHCARD, topic)
 
 
 def fetch_short_question(
     repo: "mastery_service.MasteryRepository",
     user_id: str,
-    topic: Optional[str] = None,
-) -> Optional[dict]:
+    topic: str | None = None,
+) -> dict | None:
     return _fetch_next_engram(repo, user_id, EngramType.SHORT_QUESTION, topic)
 
 
 def fetch_long_questions(
     repo: "mastery_service.MasteryRepository",
     user_id: str,
-    topic: Optional[str] = None,
-) -> Optional[dict]:
+    topic: str | None = None,
+) -> dict | None:
     return _fetch_next_engram(repo, user_id, EngramType.LONG_QUESTION, topic)
 
 
 def fetch_mcq(
     repo: "mastery_service.MasteryRepository",
     user_id: str,
-    topic: Optional[str] = None,
-) -> Optional[dict]:
+    topic: str | None = None,
+) -> dict | None:
     return _fetch_next_engram(repo, user_id, EngramType.MCQ, topic)
 
 
 def _topic_for_engram(
     repo: "mastery_service.MasteryRepository", engram_id: str
-) -> Optional[str]:
+) -> str | None:
     engram = repo.get_engram(engram_id)
     if not engram:
         return None
@@ -133,10 +132,10 @@ def submit_mcq_answer(
     selected_option: str,
     correct_option: str,
     target_cognitive_level: int,
-    time_spent_ms: Optional[int] = None,
-    topic: Optional[str] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_spent_ms: int | None = None,
+    topic: str | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ):
     attempt, mastery = mastery_service.process_mcq_attempt(
         repo,
@@ -162,10 +161,10 @@ def submit_flashcard_rating(
     user_id: str,
     rating: FlashcardRating,
     target_cognitive_level: int,
-    time_to_flip_ms: Optional[int] = None,
-    topic: Optional[str] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_to_flip_ms: int | None = None,
+    topic: str | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ):
     attempt, mastery = mastery_service.process_flashcard_attempt(
         repo,
@@ -190,9 +189,9 @@ def submit_short_question_answers(
     user_id: str,
     responses: list[dict],
     target_cognitive_level: int,
-    time_spent_ms: Optional[int] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_spent_ms: int | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ) -> tuple[str, str]:
     """Queues async AI grading (see grading/worker.py) — no score or mastery
     update happens synchronously here. Returns (attempt_id, job_id).
@@ -221,11 +220,11 @@ def submit_long_question_answer(
     user_id: str,
     raw_answer: str,
     target_cognitive_level: int,
-    time_spent_ms: Optional[int] = None,
-    note_version: Optional[int] = None,
-    context_snapshot: Optional[list[str]] = None,
-    attempt_id: Optional[str] = None,
-    attempted_at: Optional[str] = None,
+    time_spent_ms: int | None = None,
+    note_version: int | None = None,
+    context_snapshot: list[str] | None = None,
+    attempt_id: str | None = None,
+    attempted_at: str | None = None,
 ) -> tuple[str, str]:
     """Queues async AI grading (see grading/worker.py) — no score or
     mastery update happens synchronously here. Returns (attempt_id, job_id).
@@ -249,7 +248,7 @@ def generate_engram_for_level(
     note_id: str,
     engram_type: str,
     target_cognitive_level: int,
-) -> list[Dict]:
+) -> list[dict]:
     """
     Mastery-triggered engram generation.
 
@@ -317,11 +316,57 @@ def generate_engram_for_level(
     return outcomes
 
 
+def _synthesise_note_overview(
+    bubble_id: str,
+    note: Note,
+    chunk_analyses: dict[int, dict],
+    chunk_to_page: dict[int, str],
+) -> tuple[dict | None, dict[str, dict]]:
+    """Run the one cross-chunk synthesis pass. Returns (overview, page_overviews).
+
+    Both None/empty when the pass fails — the caller must not overwrite a
+    previously persisted overview with nothing. Never raises: a failed
+    synthesis leaves the note's findings intact and the analysis usable, it
+    just means no note-level verdict this run.
+    """
+    try:
+        from agents.rose import RosePrompts
+        from notes.note_synthesiser_inator import NoteSynthesiserInator
+
+        prompt = RosePrompts.get_prompt("rose_note_synthesiser")
+        if not prompt:
+            logger.error("[SYNTH] prompt 'rose_note_synthesiser' not found")
+            return None, {}
+
+        return NoteSynthesiserInator(prompt).synthesise_inator(
+            chunk_analyses=chunk_analyses,
+            chunk_to_page=chunk_to_page,
+            # Historical analyses drive progress/regressions only. The chunk
+            # analyser already loaded the bubble archive for its own prompts;
+            # re-deriving it here would duplicate I/O for one extra field.
+            historical_data=None,
+        )
+    except Exception:
+        logger.exception(
+            "[SYNTH] note synthesis failed for %s — findings kept, no overview",
+            note.note_id,
+        )
+        return None, {}
+
+
 def _run_chunk_analysis(bubble_id: str, note: Note, prompt: str) -> dict:
     """
     Canonical analysis engine — every analysis entrypoint (active or passive)
     funnels through this. There is no whole-note analysis path anymore;
     chunk-based is the only mode.
+
+    Three stages, in order:
+      1. per-chunk analysis   → chunk-scoped findings (`chunk_diagnostics`)
+      2. cross-chunk synthesis→ note_overview (manifest.json) + page_overviews
+      3. persistence          → per-page analysis.json, manifest.json, caches
+
+    Stages 1 and 2 are strictly separated: a chunk sees one slice of the note
+    and cannot produce a whole-note verdict, so it must not try.
     """
     registry = NoteChunkRegisterInator()
     note_chunks = registry.fetch_chunks_inator(note.note_id)
@@ -353,13 +398,24 @@ def _run_chunk_analysis(bubble_id: str, note: Note, prompt: str) -> dict:
         logger.warning("No chunks analysed successfully")
         return {"error": "No chunks could be analysed", "details": errors}
 
+    chunk_to_page = registry.page_map(note.note_id)
+
+    # Cross-chunk synthesis — the ONLY producer of a note-level overview. It
+    # runs after the chunk loop because it needs every chunk's findings; a
+    # single chunk cannot judge the note. Returns None on failure, in which case
+    # the previously persisted overview (if any) is left untouched rather than
+    # overwritten with nothing.
+    note_overview, page_overviews = _synthesise_note_overview(
+        bubble_id, note, chunk_analyses, chunk_to_page
+    )
+
     result = {
         "chunk_diagnostics": [
             finding
             for idx in sorted(chunk_analyses)
             for finding in chunk_analyses[idx].get("chunk_diagnostics", [])
         ],
-        "note_overview": chunk_analyses[max(chunk_analyses)].get("note_overview", {}),
+        "note_overview": note_overview or {},
         "metadata": {
             "note_id": note.note_id,
             "bubble_id": bubble_id,
@@ -379,22 +435,39 @@ def _run_chunk_analysis(bubble_id: str, note: Note, prompt: str) -> dict:
     #     chunks: [ { chunk_id: "<page_id>-chunk<local>",  # page-scoped, display
     #                 chunk_index: <global>,               # registry join key
     #                 chunk_excerpt: "...",                # ONCE per chunk
-    #                 findings: [ ... ] } ],               # flattened
-    #     page_overview: { ... } }
+    #                 findings: [ ... ],                   # flattened
+    #                 context_refs: [ ... ] } ],          # retrieval provenance
+    #     page_overview: { ... } }                         # synthesised, per page
+    #
+    # `context_refs` is copied verbatim from the chunk's analysis — it records
+    # which KB chunks were the grounding context, and the reader needs those
+    # page/byte coordinates to open the source. It is an input fact, never
+    # something this stage derives.
     try:
         from datetime import datetime as _dt
 
         from common.file_util_inator import CerebrumPaths
         from notes.note_util_inator import write_note_overview, write_page_analysis
 
-        # note-level overview → manifest.json (general note data lives there)
-        write_note_overview(
-            CerebrumPaths().note_root_dir(bubble_id),
-            f"{note.note_id}.json",
-            result.get("note_overview", {}),
-        )
+        notes_root = CerebrumPaths().note_root_dir(bubble_id)
+        filename = f"{note.note_id}.json"
 
-        chunk_to_page = registry.page_map(note.note_id)
+        # note-level overview → manifest.json (general note data lives there).
+        # Only written when synthesis actually produced one — a failed pass must
+        # not blank out a good overview from a previous analysis of this note.
+        if note_overview:
+            write_note_overview(notes_root, filename, note_overview)
+            # Keep the in-memory manifest in step with what we just wrote:
+            # _update_profile_from_note_analysis and _precompute_kb_suggestions
+            # run on this same `note` object and read manifest.overview.
+            note.manifest.overview = note_overview
+        else:
+            logger.warning(
+                "[ANALYSIS] No synthesised overview for note %s — manifest.json "
+                "left as-is",
+                note.note_id,
+            )
+
         cv = note.manifest.content_version
         now_iso = _dt.now().isoformat()
         page_analyses: dict[str, dict] = {}
@@ -432,17 +505,16 @@ def _run_chunk_analysis(bubble_id: str, note: Note, prompt: str) -> dict:
                     "chunk_index": cidx,
                     "chunk_excerpt": excerpt,
                     "findings": findings,
+                    "context_refs": chunk_analyses[cidx].get("context_refs", []),
                 }
             )
-            ov = chunk_analyses[cidx].get("note_overview")
-            if ov:
-                bucket["page_overview"] = ov  # this page's latest chunk overview
+        # Per-page overviews come from the synthesis pass (scoped to that
+        # page's chunks), never from whichever chunk was analysed last.
+        for pid, overview in page_overviews.items():
+            if pid in page_analyses:
+                page_analyses[pid]["page_overview"] = overview
         if page_analyses:
-            write_page_analysis(
-                CerebrumPaths().note_root_dir(bubble_id),
-                f"{note.note_id}.json",
-                page_analyses,
-            )
+            write_page_analysis(notes_root, filename, page_analyses)
     except Exception:
         logger.debug("per-page analysis write skipped", exc_info=True)
 
@@ -504,7 +576,6 @@ def _update_profile_from_note_analysis(bubble_id: str, note) -> None:
     inferred profile. Isolated + swallowed so it can never break analysis."""
     try:
         from cerebrum_core import learning_profile_inference_inator as lpi
-        from common.cache_inator import AnalysisCacheInator
         from database.note_engram_repository import NoteEngramRepository
 
         repo = NoteEngramRepository()
@@ -512,14 +583,13 @@ def _update_profile_from_note_analysis(bubble_id: str, note) -> None:
         user_id = (repo.get_note(note.note_id) or {}).get("user_id")
         if not user_id:
             return
-        overview = AnalysisCacheInator(
-            bubble_id=bubble_id, note_id=note.note_id
-        ).get_cached_overview(note.manifest.content_version)
+        # The synthesised overview lives on the note manifest (written by
+        # _run_chunk_analysis just before this runs), not in any chunk's cache
+        # file — chunks no longer carry one.
+        overview = note.manifest.overview
         if not overview:
             return
-        lpi.apply_note_analysis(
-            repo, user_id, {"note_overview": overview}, note_id=note.note_id
-        )
+        lpi.apply_note_analysis(repo, user_id, overview, note_id=note.note_id)
     except Exception:
         logger.debug("learning-profile note-analysis update skipped", exc_info=True)
 
@@ -536,7 +606,6 @@ def _precompute_kb_suggestions(bubble_id: str, note) -> None:
             suggest,
         )
         from cerebrum_core.user_context_inator import build_effective_profile
-        from common.cache_inator import AnalysisCacheInator
         from database.file_registry_inator import FileRegisterInator
         from database.note_engram_repository import NoteEngramRepository
 
@@ -545,9 +614,10 @@ def _precompute_kb_suggestions(bubble_id: str, note) -> None:
         user_id = (repo.get_note(note.note_id) or {}).get("user_id")
         if not user_id:
             return
-        overview = AnalysisCacheInator(
-            bubble_id=bubble_id, note_id=note.note_id
-        ).get_cached_overview(note.manifest.content_version)
+        # Same source as the profile update: the synthesised overview on the
+        # note manifest. Reading it from a chunk cache file would mean reading
+        # an overview that no longer exists there.
+        overview = note.manifest.overview
         if not overview:
             return
         suggest(

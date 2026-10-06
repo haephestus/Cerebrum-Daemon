@@ -34,7 +34,7 @@ class PasswordResetMixin:
             )
         return rid
 
-    def get_active_reset(self, user_id: str) -> Optional[dict]:
+    def get_active_reset(self, user_id: str) -> dict | None:
         """The user's current unused reset row (newest), or None."""
         conn = self._get_conn()
         try:
@@ -48,7 +48,7 @@ class PasswordResetMixin:
             conn.close()
         return dict(row) if row else None
 
-    def get_reset(self, reset_id: str) -> Optional[dict]:
+    def get_reset(self, reset_id: str) -> dict | None:
         conn = self._get_conn()
         try:
             row = conn.execute(

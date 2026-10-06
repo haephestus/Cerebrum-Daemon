@@ -5,11 +5,11 @@ from pathlib import Path
 
 from langchain_ollama import OllamaEmbeddings
 
+from common.file_util_inator import knowledgebase_index_inator
+from common.ollama_compat.invoker_inator import ollama_local_call
 from models.model_inator import TranslatedQuery
 from vectorstore.embeddings_inator import get_embeddings
 from vectorstore.faiss_store_inator import get_or_create_store
-from common.file_util_inator import knowledgebase_index_inator
-from common.ollama_compat.invoker_inator import ollama_local_call
 
 os.makedirs("./logs", exist_ok=True)
 logging.basicConfig(
@@ -23,6 +23,7 @@ logging.basicConfig(
 logger = logging.getLogger("cerebrum")
 
 
+# WARN: THIS FILE IS USED FOR CHATTING, NOT DOC ANALYSIS
 class RetrieverInator:
     """
     Generic RAG retriever. Accepts any filled *_to_query prompt,

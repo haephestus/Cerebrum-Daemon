@@ -20,15 +20,16 @@ from api.auth.reset_token_inator import (
     verify_code,
 )
 from api.auth.token_inator import mint_token
-from models.model_inator import UserConfig
 from cerebrum_core import learning_profile_inator as lp
+from cerebrum_core.user_context_inator import (
+    build_effective_profile,
+    get_current_user_id,
+)
 from cerebrum_core.user_inator import ConfigManager
-from cerebrum_core.user_context_inator import build_effective_profile, get_current_user_id
 
 # Import the generator to handle CLI statuses and downloads transparently
-from common.ollama_compat.ollama_parser_inator import (
-    OllamaManifestGenerator,
-)
+from common.ollama_compat.ollama_parser_inator import OllamaManifestGenerator
+from models.model_inator import UserConfig
 
 user_router = APIRouter(prefix="/user", tags=["user-config"])
 
@@ -43,7 +44,7 @@ class AccountCreateRequest(BaseModel):
     name: str
     email: EmailStr  # mandatory: it's the login identifier and is UNIQUE in the DB
     password: str = Field(min_length=8)
-    settings: Optional[dict] = None
+    settings: dict | None = None
 
 
 class LoginRequest(BaseModel):
@@ -176,9 +177,7 @@ def password_reset_request(body: ResetRequest, request: Request):
     user = repo.get_user_by_email(body.email)
     if user:
         code = generate_shortcode()
-        expires = (
-            datetime.utcnow() + timedelta(seconds=CODE_TTL_SECONDS)
-        ).isoformat()
+        expires = (datetime.utcnow() + timedelta(seconds=CODE_TTL_SECONDS)).isoformat()
         repo.create_reset_code(user["id"], hash_code(code), expires)
         link_base = os.getenv("RESET_LINK_BASE", "cerebrum://reset-password")
         message = (
@@ -251,9 +250,7 @@ def password_reset_update(body: ResetUpdate, request: Request):
 # delete yourself, so no caller can wipe another user's account by id.
 # ─────────────────────────────────────────────────────────────
 @user_router.delete("/account")
-def delete_account(
-    request: Request, user_id: str = Depends(get_current_user_id)
-):
+def delete_account(request: Request, user_id: str = Depends(get_current_user_id)):
     repo = request.app.state.note_registry
     try:
         deleted = repo.delete_user(user_id)
@@ -295,9 +292,7 @@ class LearningProfileUpdate(BaseModel):
 
 
 @user_router.get("/learning-profile")
-def get_learning_profile(
-    request: Request, user_id: str = Depends(get_current_user_id)
-):
+def get_learning_profile(request: Request, user_id: str = Depends(get_current_user_id)):
     repo = request.app.state.note_registry
     return build_effective_profile(repo, user_id)
 
@@ -395,6 +390,17 @@ def update_cloud_model(cloud_model: str):
 def update_embedding_model(embedding_model: str):
     try:
         return config.update_model_settings(embedding=embedding_model)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─────────────────────────────────────────────────────────────
+# POST update embedding model only
+# ─────────────────────────────────────────────────────────────
+@user_router.post("/config/models/ollama_key", response_model=UserConfig)
+def update_ollama_key(ollama_key: str):
+    try:
+        return config.update_model_settings(api_key=ollama_key)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

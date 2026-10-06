@@ -7,7 +7,7 @@ All dataclasses, enums, and constants for the Engram Mastery System.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, datetime_CAPI
 from enum import Enum
 from typing import Any, Literal, Optional
 
@@ -100,10 +100,10 @@ class Note:
     content: str
     topic: str
     tags: list[str] = field(default_factory=list)
-    subtopic: Optional[str] = None
-    source: Optional[str] = None
+    subtopic: str | None = None
+    source: str | None = None
     version: int = 1
-    embedding_id: Optional[str] = None
+    embedding_id: str | None = None
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
@@ -160,8 +160,8 @@ class RubricCriteria:
     reasoning: str
     connections: str
     precision: str
-    originality: Optional[str] = None  # required at level 5+
-    awareness_of_limits: Optional[str] = None  # required at level 6+
+    originality: str | None = None  # required at level 5+
+    awareness_of_limits: str | None = None  # required at level 6+
 
 
 @dataclass
@@ -200,6 +200,10 @@ class Engram:
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
+    # mastery depedent attributes
+    state: MasteryState | None = None
+    due_at: str | None = None
+
 
 # ---------------------------------------------------------------------------
 # Attempts
@@ -213,10 +217,10 @@ class EngramAttempt:
     user_id: str
     target_cognitive_level: int
     attempted_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    score: Optional[float] = None
+    score: float | None = None
     grader: GraderType = GraderType.PENDING
-    time_spent_ms: Optional[int] = None
-    note_version: Optional[int] = None
+    time_spent_ms: int | None = None
+    note_version: int | None = None
     context_snapshot: Optional[list[str]] = None
 
 
@@ -226,14 +230,14 @@ class MCQResponse:
     selected_option: str
     correct_option: str
     is_correct: bool
-    distractor_key: Optional[str] = None
+    distractor_key: str | None = None
 
 
 @dataclass
 class FlashcardResponse:
     attempt_id: str
     self_rating: FlashcardRating
-    time_to_flip_ms: Optional[int] = None
+    time_to_flip_ms: int | None = None
 
 
 @dataclass
@@ -251,11 +255,11 @@ class QuizResponse:
     attempt_id: str
     question_index: int
     raw_answer: str
-    score: Optional[float] = None
+    score: float | None = None
     is_correct: Optional[bool] = None
-    feedback: Optional[str] = None
+    feedback: str | None = None
     misconceptions: list[dict[str, str]] = field(default_factory=list)
-    graded_at: Optional[str] = None
+    graded_at: str | None = None
 
 
 @dataclass
@@ -299,15 +303,15 @@ class LongQuestionResponse:
     attempt_id: str
     raw_answer: str
     word_count: int = 0
-    ai_feedback: Optional[str] = None
+    ai_feedback: str | None = None
     concepts_demonstrated: list[str] = field(default_factory=list)
     concepts_missed: list[str] = field(default_factory=list)
     misconceptions: list[dict[str, str]] = field(default_factory=list)
     dimension_scores: Optional[DimensionScores] = None
-    level_demonstrated: Optional[int] = None
+    level_demonstrated: int | None = None
     regression_detected: bool = False
-    vector_id: Optional[str] = None
-    graded_at: Optional[str] = None
+    vector_id: str | None = None
+    graded_at: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +329,7 @@ class EngramMastery:
     stability: float = 0.0
     interval_days: float = 1.0
     next_due_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    last_attempted_at: Optional[str] = None
+    last_attempted_at: str | None = None
     attempt_count: int = 0
     lapse_count: int = 0
     consecutive_correct: int = 0
@@ -345,7 +349,7 @@ class TopicMastery:
     id: str
     user_id: str
     topic: str
-    topic_id: Optional[str] = None  # FK to the topics entity (topic identity)
+    topic_id: str | None = None  # FK to the topics entity (topic identity)
     factual_score: float = 0.0
     applied_score: float = 0.0
     conceptual_score: float = 0.0
@@ -418,10 +422,10 @@ class GradingJob:
     status: str
     priority: int
     attempts: int
-    error: Optional[str] = None
+    error: str | None = None
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    started_at: Optional[str] = None
-    completed_at: Optional[str] = None
+    started_at: str | None = None
+    completed_at: str | None = None
 
 
 # ---------------------------------------------------------------------------

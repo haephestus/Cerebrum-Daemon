@@ -41,7 +41,7 @@ from vectorstore.faiss_store_inator import (
 )
 
 # A thing that can be added: either a ready Document, or a (text, metadata) pair.
-Addable = Union[Document, tuple[str, Optional[dict]]]
+Addable = Union[Document, tuple[str, dict | None]]
 
 
 class FaissVectorStore:
@@ -56,7 +56,7 @@ class FaissVectorStore:
         self,
         persist_dir: Union[str, Path],
         embeddings: Optional[OllamaEmbeddings] = None,
-        embedding_model: Optional[str] = None,
+        embedding_model: str | None = None,
     ) -> None:
         self.persist_dir = Path(persist_dir)
         # One shared embeddings client by default (see embeddings_inator).

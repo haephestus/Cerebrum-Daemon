@@ -7,8 +7,8 @@ from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 from langchain_ollama import OllamaEmbeddings
 
+from common.file_util_inator import CerebrumPaths
 from models.model_inator import Note
-from cerebrum_core.user_inator import ConfigManager
 from vectorstore.embeddings_inator import get_embeddings
 from vectorstore.faiss_store_inator import (
     delete_store,
@@ -16,7 +16,6 @@ from vectorstore.faiss_store_inator import (
     iter_docs,
     save_store,
 )
-from common.file_util_inator import CerebrumPaths
 
 logger = logging.getLogger(__name__)
 

@@ -250,158 +250,127 @@ STUDY_PLAN_SCHEMA = {
     },
 }
 
-ANALYSIS_SCHEMA = {
+# ---------------------------------------------------------------------------
+# NOTE-LEVEL OVERVIEW — the cross-chunk synthesis
+# ---------------------------------------------------------------------------
+# Produced ONCE per note, after every chunk has been analysed, by comparing
+# the per-chunk findings (notes/note_synthesiser_inator.py). It is written to
+# the note folder's manifest.json under "overview" and to each page's
+# analysis.json under "page_overview".
+#
+# It is deliberately NOT part of CHUNK_ANALYSIS_SCHEMA. A single chunk cannot
+# know the note's topic, its overall mastery, or which concepts are covered
+# elsewhere — every field below is a cross-chunk judgement. Requiring it per
+# chunk produced N conflicting whole-note claims and the pipeline silently kept
+# whichever chunk happened to be analysed last.
+NOTE_OVERVIEW_SCHEMA: dict = {
     "type": "object",
-    "required": ["chunk_diagnostics", "note_overview"],
+    "required": [
+        "topic",
+        "mastery_signal",
+        "progress_delta",
+        "concept_map",
+        "progress",
+        "regressions",
+        "knowledge_gaps_summary",
+        "priority_study_areas",
+        "remediation_order",
+        "suggested_sources",
+    ],
     "properties": {
-        "chunk_diagnostics": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["chunk_id", "chunk_excerpt", "findings"],
-                "properties": {
-                    "chunk_id": {"type": "string"},
-                    "chunk_excerpt": {"type": "string"},
-                    "findings": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": [
-                                "finding_index",
-                                "type",
-                                "severity",
-                                "confidence",
-                                "context_coverage",
-                                "student_claim",
-                                "correct_understanding",
-                                "gap_explanation",
-                            ],
-                            "properties": {
-                                "finding_index": {"type": "integer"},
-                                "type": {
-                                    "type": "string",
-                                    "enum": [
-                                        "misconception",
-                                        "weak_point",
-                                        "incorrect",
-                                        "missing_concept",
-                                    ],
-                                },
-                                "severity": {
-                                    "type": "string",
-                                    "enum": ["high", "medium", "low"],
-                                },
-                                "confidence": {
-                                    "type": "number",
-                                    "minimum": 0.0,
-                                    "maximum": 1.0,
-                                },
-                                "context_coverage": {"type": "boolean"},
-                                "student_claim": {"type": "string"},
-                                "correct_understanding": {"type": "string"},
-                                "gap_explanation": {"type": "string"},
-                            },
+        "topic": {"type": "string"},
+        "mastery_signal": {
+            "type": "string",
+            "enum": ["novice", "developing", "proficient", "advanced"],
+        },
+        "progress_delta": {
+            "type": "string",
+            "enum": [
+                "baseline",
+                "regressed",
+                "stagnant",
+                "improved",
+                "significantly_improved",
+            ],
+        },
+        "concept_map": {
+            "type": "object",
+            "required": ["strong_areas", "weak_areas", "confused_links"],
+            "properties": {
+                "strong_areas": {"type": "array", "items": {"type": "string"}},
+                "weak_areas": {"type": "array", "items": {"type": "string"}},
+                "confused_links": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "concept_a",
+                            "concept_b",
+                            "confusion_description",
+                        ],
+                        "properties": {
+                            "concept_a": {"type": "string"},
+                            "concept_b": {"type": "string"},
+                            "confusion_description": {"type": "string"},
                         },
                     },
                 },
             },
         },
-        "note_overview": {
-            "type": "object",
-            "required": [
-                "topic",
-                "mastery_signal",
-                "progress_delta",
-                "concept_map",
-                "progress",
-                "regressions",
-                "knowledge_gaps_summary",
-                "priority_study_areas",
-                "remediation_order",
-                "suggested_sources",
-            ],
-            "properties": {
-                "topic": {"type": "string"},
-                "mastery_signal": {
-                    "type": "string",
-                    "enum": ["novice", "developing", "proficient", "advanced"],
-                },
-                "progress_delta": {
-                    "type": "string",
-                    "enum": [
-                        "baseline",
-                        "regressed",
-                        "stagnant",
-                        "improved",
-                        "significantly_improved",
-                    ],
-                },
-                "concept_map": {
-                    "type": "object",
-                    "required": ["strong_areas", "weak_areas", "confused_links"],
-                    "properties": {
-                        "strong_areas": {"type": "array", "items": {"type": "string"}},
-                        "weak_areas": {"type": "array", "items": {"type": "string"}},
-                        "confused_links": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "required": [
-                                    "concept_a",
-                                    "concept_b",
-                                    "confusion_description",
-                                ],
-                                "properties": {
-                                    "concept_a": {"type": "string"},
-                                    "concept_b": {"type": "string"},
-                                    "confusion_description": {"type": "string"},
-                                },
-                            },
-                        },
-                    },
-                },
-                "progress": {"type": "array", "items": {"type": "string"}},
-                "regressions": {"type": "array", "items": {"type": "string"}},
-                "knowledge_gaps_summary": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                },
-                "priority_study_areas": {"type": "array", "items": {"type": "string"}},
-                "remediation_order": {"type": "array", "items": {"type": "string"}},
-                "suggested_sources": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": [
-                            "title",
-                            "type",
-                            "link_or_citation",
-                            "addresses_findings",
-                            "reason",
+        "progress": {"type": "array", "items": {"type": "string"}},
+        "regressions": {"type": "array", "items": {"type": "string"}},
+        "knowledge_gaps_summary": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
+        "priority_study_areas": {"type": "array", "items": {"type": "string"}},
+        "remediation_order": {"type": "array", "items": {"type": "string"}},
+        "suggested_sources": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "title",
+                    "type",
+                    "link_or_citation",
+                    "addresses_findings",
+                    "reason",
+                ],
+                "properties": {
+                    "title": {"type": "string"},
+                    "type": {
+                        "type": "string",
+                        "enum": [
+                            "book",
+                            "article",
+                            "paper",
+                            "video",
+                            "course",
+                            "online",
                         ],
-                        "properties": {
-                            "title": {"type": "string"},
-                            "type": {
-                                "type": "string",
-                                "enum": [
-                                    "book",
-                                    "article",
-                                    "paper",
-                                    "video",
-                                    "course",
-                                    "online",
-                                ],
-                            },
-                            "link_or_citation": {"type": "string"},
-                            "addresses_findings": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                            },
-                            "reason": {"type": "string"},
-                        },
                     },
+                    "link_or_citation": {"type": "string"},
+                    "addresses_findings": {"type": "array", "items": {"type": "string"}},
+                    "reason": {"type": "string"},
                 },
             },
+        },
+    },
+}
+
+# One synthesis pass emits the note-level overview AND a per-page breakdown in
+# the same call — the pass already holds every chunk's findings, so deriving
+# the page views costs no extra inference. Page views keep the same shape as
+# the note overview (they are read by the same consumers).
+NOTE_SYNTHESIS_SCHEMA: dict = {
+    "type": "object",
+    "required": ["note_overview", "page_overviews"],
+    "properties": {
+        "note_overview": NOTE_OVERVIEW_SCHEMA,
+        "page_overviews": {
+            "type": "object",
+            "description": "page_id → an overview scoped to that page's chunks only",
+            "additionalProperties": NOTE_OVERVIEW_SCHEMA,
         },
     },
 }
@@ -409,9 +378,13 @@ ANALYSIS_SCHEMA = {
 # ---------------------------------------------------------------------------
 # Shared JSON schema enforced on every chunk's LLM response
 # ---------------------------------------------------------------------------
+# CHUNK-SCOPED. A chunk sees one slice of the note and one retrieval context,
+# so all it can honestly report is what that slice gets wrong or underexplains.
+# Everything cross-chunk (topic, mastery, gaps, study order, sources) is the
+# synthesis pass's job — see NOTE_OVERVIEW_SCHEMA above.
 CHUNK_ANALYSIS_SCHEMA: dict = {
     "type": "object",
-    "required": ["chunk_diagnostics", "note_overview"],
+    "required": ["chunk_diagnostics"],
     "properties": {
         "chunk_diagnostics": {
             # chunk_id and chunk_excerpt are injected post-hoc — not required
@@ -467,103 +440,6 @@ CHUNK_ANALYSIS_SCHEMA: dict = {
                 },
             },
         },
-        "note_overview": {
-            "type": "object",
-            "required": [
-                "topic",
-                "mastery_signal",
-                "progress_delta",
-                "concept_map",
-                "progress",
-                "regressions",
-                "knowledge_gaps_summary",
-                "priority_study_areas",
-                "remediation_order",
-                "suggested_sources",
-            ],
-            "properties": {
-                "topic": {"type": "string"},
-                "mastery_signal": {
-                    "type": "string",
-                    "enum": ["novice", "developing", "proficient", "advanced"],
-                },
-                "progress_delta": {
-                    "type": "string",
-                    "enum": [
-                        "baseline",
-                        "regressed",
-                        "stagnant",
-                        "improved",
-                        "significantly_improved",
-                    ],
-                },
-                "concept_map": {
-                    "type": "object",
-                    "required": ["strong_areas", "weak_areas", "confused_links"],
-                    "properties": {
-                        "strong_areas": {"type": "array", "items": {"type": "string"}},
-                        "weak_areas": {"type": "array", "items": {"type": "string"}},
-                        "confused_links": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "required": [
-                                    "concept_a",
-                                    "concept_b",
-                                    "confusion_description",
-                                ],
-                                "properties": {
-                                    "concept_a": {"type": "string"},
-                                    "concept_b": {"type": "string"},
-                                    "confusion_description": {"type": "string"},
-                                },
-                            },
-                        },
-                    },
-                },
-                "progress": {"type": "array", "items": {"type": "string"}},
-                "regressions": {"type": "array", "items": {"type": "string"}},
-                "knowledge_gaps_summary": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                },
-                "priority_study_areas": {"type": "array", "items": {"type": "string"}},
-                "remediation_order": {"type": "array", "items": {"type": "string"}},
-                "suggested_sources": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": [
-                            "title",
-                            "type",
-                            "link_or_citation",
-                            "addresses_findings",
-                            "reason",
-                        ],
-                        "properties": {
-                            "title": {"type": "string"},
-                            "type": {
-                                "type": "string",
-                                "enum": [
-                                    "book",
-                                    "article",
-                                    "paper",
-                                    "video",
-                                    "course",
-                                    "online",
-                                ],
-                            },
-                            "link_or_citation": {"type": "string"},
-                            "addresses_findings": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                            },
-                            "reason": {"type": "string"},
-                        },
-                    },
-                },
-            },
-        },
     },
 }
 
@@ -587,18 +463,30 @@ FLASHCARD_SCHEMA: dict = {
         "retrieved_docs": ["string"],
         "severity_card_count": "integer (derived: high→3, medium→2, low→1)",
     },
-    "output": {
+"output": {
         "type": "array",
         "items": {
-            "finding_index": "integer",
-            "card_number": "integer",
-            "front": "string",
-            "back": "string",
-            "bridge_concept": "string | null",
-            "severity": "string",
-            "diagnostic_note": "string | null",
+            "type": "object",
+            "required": [
+                "finding_index",
+                "card_number",
+                "front",
+                "back",
+                "bridge_concept",
+                "severity",
+                "diagnostic_note",
+            ],
+            "properties": {
+                "finding_index": {"type": "integer"},
+                "card_number": {"type": "integer"},
+                "front": {"type": "string"},
+                "back": {"type": "string"},
+                "bridge_concept": {"type": ["string", "null"]},
+                "severity": {"type": "string", "enum": ["high", "medium", "low"]},
+                "diagnostic_note": {"type": ["string", "null"]},
+            },
         },
-    },
+    }
 }
 MCQ_SCHEMA: dict = {
     "schema_id": "engram_mcq_v1",
@@ -621,22 +509,48 @@ MCQ_SCHEMA: dict = {
         "retrieved_docs": ["string"],
         "severity_mcq_count": "integer (derived: high→3, medium→2, low→1)",
     },
-    "output": {
+"output": {
         "type": "array",
         "items": {
-            "finding_index": "integer",
-            "question_number": "integer",
-            "stem": "string",
-            "options": {"A": "string", "B": "string", "C": "string", "D": "string"},
-            "correct_option": "string",
-            "correct_explanation": "string",
-            "distractor_notes": {
-                "misconception_option": "string",
-                "confused_link_option": "string",
+            "type": "object",
+            "required": [
+                "finding_index",
+                "question_number",
+                "stem",
+                "options",
+                "correct_option",
+                "correct_explanation",
+                "distractor_notes",
+                "severity",
+            ],
+            "properties": {
+                "finding_index": {"type": "integer"},
+                "question_number": {"type": "integer"},
+                "stem": {"type": "string"},
+                "options": {
+                    "type": "object",
+                    "required": ["A", "B", "C", "D"],
+                    "properties": {
+                        "A": {"type": "string"},
+                        "B": {"type": "string"},
+                        "C": {"type": "string"},
+                        "D": {"type": "string"},
+                    },
+                },
+                "correct_option": {"type": "string", "enum": ["A", "B", "C", "D"]},
+                "correct_explanation": {"type": "string"},
+                "distractor_notes": {
+                    "type": "object",
+                    "required": ["misconception_option", "confused_link_option"],
+                    "properties": {
+                        "misconception_option": {"type": "string"},
+                        "confused_link_option": {"type": "string"},
+                    },
+                },
+                "severity": {"type": "string", "enum": ["high", "medium", "low"]},
             },
-            "severity": "string",
         },
-    },
+    }
 }
 SHORT_QUESTION_SCHEMA: dict = {
     "schema_id": "engram_short_question_v1",

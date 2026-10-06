@@ -61,7 +61,7 @@ class SuggestedReadingMixin:
                 )
 
     def list_suggestions(
-        self, user_id: str, seed_ref: Optional[str] = None
+        self, user_id: str, seed_ref: str | None = None
     ) -> list[dict]:
         """List a user's suggestions (optionally for one seed), best score
         first. `addresses` is parsed back to a list."""
@@ -89,7 +89,7 @@ class SuggestedReadingMixin:
             out.append(d)
         return out
 
-    def get_suggestion(self, suggestion_id: str) -> Optional[dict]:
+    def get_suggestion(self, suggestion_id: str) -> dict | None:
         """One suggestion by id (carries user_id for ownership checks)."""
         conn = self._get_conn()
         try:
@@ -110,7 +110,7 @@ class SuggestedReadingMixin:
         suggestion_id: str,
         status: str,
         in_kb: Optional[bool] = None,
-        file_fingerprint: Optional[str] = None,
+        file_fingerprint: str | None = None,
     ) -> None:
         """Update a suggestion's lifecycle state (used by Phase-1 accept/ingest
         and dismiss). Only sets in_kb / file_fingerprint when provided."""
