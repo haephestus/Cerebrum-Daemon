@@ -20,11 +20,13 @@ from ._base import _id
 
 class SuggestedReadingMixin:
     def replace_candidate_suggestions(
-        self, user_id: str, seed_ref: str, readings: list[dict]
+        self, user_id: str, seed_ref: str, readings: list[dict],
+        seed_hash: str | None = None,
     ) -> None:
         """Replace this seed's *candidate* suggestions with `readings`
         (SuggestedReading-shaped dicts). Accepted/ingested/dismissed rows for
-        the same seed are left untouched."""
+        the same seed are left untouched. `seed_hash` (when given) stamps the
+        rows with the seed they came from, for the route's read-through check."""
         with self._transaction() as conn:
             conn.execute(
                 "DELETE FROM suggested_readings "
@@ -37,8 +39,9 @@ class SuggestedReadingMixin:
                     INSERT INTO suggested_readings
                         (id, user_id, seed_ref, title, source, url,
                          file_fingerprint, license, snippet, reason,
-                         addresses, score, in_kb, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate')
+                         addresses, score, in_kb, page, seed_hash,
+                         context_refs, addresses_findings, origin, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate')
                     """,
                     [
                         (
@@ -55,6 +58,11 @@ class SuggestedReadingMixin:
                             json.dumps(r.get("addresses") or []),
                             float(r.get("score", 0.0)),
                             1 if r.get("in_kb") else 0,
+                            r.get("page"),
+                            seed_hash,
+                            json.dumps(r.get("context_refs") or []),
+                            json.dumps(r.get("addresses_findings") or []),
+                            r.get("origin") or "kb_search",
                         )
                         for r in readings
                     ],
@@ -83,11 +91,22 @@ class SuggestedReadingMixin:
             conn.close()
         out = []
         for r in rows:
-            d = dict(r)
-            d["addresses"] = json.loads(d.get("addresses") or "[]")
-            d["in_kb"] = bool(d.get("in_kb"))
+            d = self._decode_suggestion_row(dict(r))
             out.append(d)
         return out
+
+    @staticmethod
+    def _decode_suggestion_row(d: dict) -> dict:
+        """JSON-decode list columns and normalize booleans for API output."""
+        for key in ("addresses", "context_refs", "addresses_findings"):
+            try:
+                value = json.loads(d.get(key) or "[]")
+            except (TypeError, ValueError):
+                value = []
+            d[key] = value if isinstance(value, list) else []
+        d["in_kb"] = bool(d.get("in_kb"))
+        d["origin"] = d.get("origin") or "kb_search"
+        return d
 
     def get_suggestion(self, suggestion_id: str) -> dict | None:
         """One suggestion by id (carries user_id for ownership checks)."""
@@ -100,10 +119,7 @@ class SuggestedReadingMixin:
             conn.close()
         if not row:
             return None
-        d = dict(row)
-        d["addresses"] = json.loads(d.get("addresses") or "[]")
-        d["in_kb"] = bool(d.get("in_kb"))
-        return d
+        return self._decode_suggestion_row(dict(row))
 
     def set_suggestion_status(
         self,

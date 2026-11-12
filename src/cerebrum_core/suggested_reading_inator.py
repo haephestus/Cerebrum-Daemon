@@ -12,6 +12,8 @@ provider-agnostic so they slot in without changing callers.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 
 from sources import Seed, SuggestedReading
@@ -26,9 +28,74 @@ _PAPER_SOURCES = {"openalex", "semantic_scholar"}
 _ARTICLE_SOURCES = {"wikipedia", "wikibooks"}
 
 
-def build_seed_from_overview(overview: dict | None) -> Seed:
+def _canonical_context_refs(refs: list[dict] | None) -> list[dict]:
+    """Stable projection of the analysis retrieval refs for hashing/persistence.
+
+    The raw refs carry per-chunk `ref` numbers and a source label; neither is
+    stable across runs. Only the join key (fingerprint + chunk index), the
+    location snapshot, and the note chunks that used the ref are retained.
+    """
+    out: list[dict] = []
+    for ref in refs or []:
+        if not isinstance(ref, dict):
+            continue
+        fp = ref.get("file_fingerprint")
+        chunk_index = ref.get("chunk_index")
+        if not fp or chunk_index is None:
+            continue
+        note_indices: list[int] = []
+        for idx in ref.get("note_chunk_indices") or []:
+            try:
+                note_indices.append(int(idx))
+            except (TypeError, ValueError):
+                continue
+        out.append(
+            {
+                "file_fingerprint": fp,
+                "chunk_index": chunk_index,
+                "pdf_page_start": ref.get("pdf_page_start"),
+                "pdf_page_end": ref.get("pdf_page_end"),
+                "byte_start": ref.get("byte_start"),
+                "byte_end": ref.get("byte_end"),
+                "note_chunk_indices": sorted(set(note_indices)),
+            }
+        )
+    out.sort(key=lambda r: (r["file_fingerprint"], str(r["chunk_index"])))
+    return out
+
+
+def hash_seed(seed: Seed) -> str:
+    """Stable freshness fingerprint for a Seed: sha256 over the canonical
+    JSON of (topic, weak_areas, knowledge_gaps, context_refs). hashlib is used
+    deliberately — Python's builtin hash() is salted per-process, so the
+    route's re-run check would never match across daemon restarts.
+
+    Context refs are part of the hash: if a re-analysis retrieves a different
+    grounding set, the persisted candidates are stale even when the overview's
+    weak areas happen to be unchanged."""
+    payload = json.dumps(
+        {
+            "topic": seed.topic,
+            "weak_areas": list(seed.weak_areas),
+            "knowledge_gaps": list(seed.knowledge_gaps),
+            "context_refs": _canonical_context_refs(seed.context_refs),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def build_seed_from_overview(
+    overview: dict | None,
+    *,
+    context_refs: list[dict] | None = None,
+) -> Seed:
     """Distil a note-analysis `note_overview` into a search Seed. Confused
-    links become 'A vs B' weak-area queries; knowledge gaps ride alongside."""
+    links become 'A vs B' weak-area queries; knowledge gaps ride alongside.
+    `context_refs` is the note's actual analysis retrieval set — the primary
+    suggested readings are built from it, not only from the overview text."""
     overview = overview or {}
     cmap = overview.get("concept_map") or {}
     weak = list(cmap.get("weak_areas") or [])
@@ -42,6 +109,7 @@ def build_seed_from_overview(overview: dict | None) -> Seed:
         topic=overview.get("topic", "") or "",
         weak_areas=weak + confused,
         knowledge_gaps=gaps,
+        context_refs=list(context_refs or []),
     )
 
 
@@ -57,6 +125,10 @@ def _to_row(r: SuggestedReading) -> dict:
         "addresses": r.addresses,
         "score": r.score,
         "in_kb": r.in_kb,
+        "page": r.page,
+        "context_refs": _canonical_context_refs(r.context_refs),
+        "addresses_findings": list(r.addresses_findings),
+        "origin": r.origin,
     }
 
 
@@ -92,7 +164,9 @@ def _rank(readings: list[SuggestedReading], effective: dict | None) -> list[Sugg
 
     for r in readings:
         final = r.score
-        if r.in_kb:
+        if r.origin == "context":
+            final += 1.0                                   # actual analysis grounding wins
+        elif r.in_kb:
             final += 0.5                                   # user's own material first
         elif lp.is_ingestable(r.license):
             final += 0.15                                  # can graduate into the KB
@@ -114,19 +188,23 @@ def suggest_from_kb(
     k: int = 3,
     limit: int = 12,
     persist: bool = True,
+    seed_hash: str | None = None,
+    note_domain: str | None = None,
 ) -> list[dict]:
     """Tier-1 suggestion run: KB search for `seed`, persist as candidates for
     `seed_ref`, return the stored rows (or the raw rows if persist=False).
 
-    `repo` is a NoteEngramRepository (SuggestedReadingMixin); `manager` a
-    KnowledgebaseManager; `file_registry` a FileRegisterInator.
+    `seed_hash` (from `hash_seed`) is stamped on the persisted rows so the
+    route can tell "candidates still match this note's current overview" from
+    "the note was re-analysed since". `note_domain` feeds the cross-domain
+    penalty when known (may be None — penalty then never applies).
     """
     src = KnowledgeBaseSource(manager, file_registry, user_id, org_ids)
-    readings = src.search(seed, k=k)[:limit]
+    readings = src.search(seed, k=k, note_domain=note_domain)[:limit]
     rows = [_to_row(r) for r in readings]
     if not persist:
         return rows
-    repo.replace_candidate_suggestions(user_id, seed_ref, rows)
+    repo.replace_candidate_suggestions(user_id, seed_ref, rows, seed_hash=seed_hash)
     return repo.list_suggestions(user_id, seed_ref)
 
 
@@ -145,17 +223,19 @@ def suggest(
     k: int = 3,
     limit: int = 15,
     persist: bool = True,
+    seed_hash: str | None = None,
+    note_domain: str | None = None,
 ) -> list[dict]:
     """Full suggestion run: Tier-1 KB always, plus external providers when
     `include_external` (each degrades to [] offline/on error). Merges, ranks
     (KB-first + ingestable nudge + learning-profile bias), persists candidates.
 
     KB-only (the default) is offline-safe and cheap; external is opt-in because
-    it costs network + latency.
+    it costs network + latency. See `suggest_from_kb` for seed_hash/note_domain.
     """
     readings: list[SuggestedReading] = KnowledgeBaseSource(
         manager, file_registry, user_id, org_ids
-    ).search(seed, k=k)
+    ).search(seed, k=k, note_domain=note_domain)
 
     if include_external:
         from sources.registry import external_providers
@@ -170,5 +250,5 @@ def suggest(
     rows = [_to_row(r) for r in ranked]
     if not persist:
         return rows
-    repo.replace_candidate_suggestions(user_id, seed_ref, rows)
+    repo.replace_candidate_suggestions(user_id, seed_ref, rows, seed_hash=seed_hash)
     return repo.list_suggestions(user_id, seed_ref)

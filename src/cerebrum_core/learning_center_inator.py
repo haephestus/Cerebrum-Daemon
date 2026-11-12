@@ -354,6 +354,35 @@ def _synthesise_note_overview(
         return None, {}
 
 
+def _collect_context_refs(chunk_analyses: dict[int, dict]) -> list[dict]:
+    """Union of the KB chunks each note chunk was analysed against.
+
+    `context_refs` lives on each chunk's analysis, so the union has to be
+    built here before the analyser goes out of scope. Deduplicate by
+    (file_fingerprint, chunk_index) and collect the note chunk indices that
+    used each ref — that is the provenance link suggestion generation needs
+    to build readings from the *actual* analysis context rather than a fresh
+    similarity search.
+    """
+    by_key: dict[tuple[str, int], dict] = {}
+    for chunk_index in sorted(chunk_analyses):
+        for ref in chunk_analyses[chunk_index].get("context_refs", []) or []:
+            if not isinstance(ref, dict):
+                continue
+            fp = ref.get("file_fingerprint")
+            kb_chunk = ref.get("chunk_index")
+            if not fp or kb_chunk is None:
+                continue
+            key = (fp, kb_chunk)
+            slot = by_key.get(key)
+            if slot is None:
+                slot = {**ref, "note_chunk_indices": []}
+                by_key[key] = slot
+            if chunk_index not in slot["note_chunk_indices"]:
+                slot["note_chunk_indices"].append(chunk_index)
+    return list(by_key.values())
+
+
 def _run_chunk_analysis(bubble_id: str, note: Note, prompt: str) -> dict:
     """
     Canonical analysis engine — every analysis entrypoint (active or passive)
@@ -416,6 +445,10 @@ def _run_chunk_analysis(bubble_id: str, note: Note, prompt: str) -> dict:
             for finding in chunk_analyses[idx].get("chunk_diagnostics", [])
         ],
         "note_overview": note_overview or {},
+        # The exact KB chunks the chunk analyses were grounded against. The
+        # suggestion precompute consumes this so suggested readings are built
+        # from what the analysis actually read, not just its conclusions.
+        "context_refs": _collect_context_refs(chunk_analyses),
         "metadata": {
             "note_id": note.note_id,
             "bubble_id": bubble_id,
@@ -594,15 +627,20 @@ def _update_profile_from_note_analysis(bubble_id: str, note) -> None:
         logger.debug("learning-profile note-analysis update skipped", exc_info=True)
 
 
-def _precompute_kb_suggestions(bubble_id: str, note) -> None:
+def _precompute_kb_suggestions(
+    bubble_id: str, note, context_refs: list[dict] | None = None
+) -> None:
     """Best-effort: after analysis, precompute KB-first (offline) suggested
     readings for the note so they're ready when the client asks. External
     providers stay on-demand (they cost network); this only touches the KB.
-    Never raises into the analysis flow."""
+    Stamps the seed_hash so the route's read-through serves these candidates
+    without a fresh search. `context_refs` is the analysis retrieval union;
+    the primary candidates are built from it. Never raises into analysis."""
     try:
         from cerebrum_core.knowledgebase_inator import KnowledgebaseManager
         from cerebrum_core.suggested_reading_inator import (
             build_seed_from_overview,
+            hash_seed,
             suggest,
         )
         from cerebrum_core.user_context_inator import build_effective_profile
@@ -611,7 +649,8 @@ def _precompute_kb_suggestions(bubble_id: str, note) -> None:
 
         repo = NoteEngramRepository()
         # Owner lives in the notes table, not on NoteStorage.
-        user_id = (repo.get_note(note.note_id) or {}).get("user_id")
+        note_row = repo.get_note(note.note_id) or {}
+        user_id = note_row.get("user_id")
         if not user_id:
             return
         # Same source as the profile update: the synthesised overview on the
@@ -620,9 +659,10 @@ def _precompute_kb_suggestions(bubble_id: str, note) -> None:
         overview = note.manifest.overview
         if not overview:
             return
+        seed = build_seed_from_overview(overview, context_refs=context_refs)
         suggest(
             repo,
-            seed=build_seed_from_overview(overview),
+            seed=seed,
             seed_ref=note.note_id,
             user_id=user_id,
             manager=KnowledgebaseManager(),
@@ -630,6 +670,8 @@ def _precompute_kb_suggestions(bubble_id: str, note) -> None:
             org_ids=repo.get_user_org_ids(user_id),
             include_external=False,  # offline-safe; external is on-demand
             effective_profile=build_effective_profile(repo, user_id),
+            seed_hash=hash_seed(seed),
+            note_domain=(note_row.get("domain") or None),
         )
     except Exception:
         logger.debug("kb suggested-reading precompute skipped", exc_info=True)
@@ -655,7 +697,9 @@ def active_analysis(bubble_id: str, filename: str) -> dict:
         )
         result = _run_chunk_analysis(bubble_id, note, prompt)
         _update_profile_from_note_analysis(bubble_id, note)
-        _precompute_kb_suggestions(bubble_id, note)
+        _precompute_kb_suggestions(
+            bubble_id, note, result.get("context_refs") or []
+        )
         return result
     except Exception as e:
         logger.error(
@@ -676,7 +720,9 @@ def passive_analysis(
     if not result:
         return {"result": "no analysis for this note"}
     _update_profile_from_note_analysis(bubble_id, note)
-    _precompute_kb_suggestions(bubble_id, note)
+    _precompute_kb_suggestions(
+        bubble_id, note, result.get("context_refs") or []
+    )
     logger.info(f"Completed passive analysis for note {note.note_id}")
     return result
 

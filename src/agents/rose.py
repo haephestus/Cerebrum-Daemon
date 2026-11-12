@@ -1012,6 +1012,22 @@ day types (e.g. if the rhythm marks weekends as lighter/review days, \
 don't schedule a 4-hour build task on a Sunday).
 - Respond with ONLY the JSON object matching the provided schema.
 """,
+        # ========================================================
+        "rose_compaction": """
+You are compacting a study conversation so it can be carried forward as context.
+
+Conversation:
+{transcript}
+
+Write a compact summary that preserves:
+- the learner's goals and questions
+- facts and definitions established
+- decisions and conclusions
+- unresolved questions or next steps
+- source names/citations that matter for later answers
+
+Do not invent information. Do not add commentary. Output only the summary.
+""",
     }
 
     @classmethod

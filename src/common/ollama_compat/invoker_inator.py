@@ -5,7 +5,8 @@ from typing import Any
 import requests
 from ollama import Client
 
-from cerebrum_core.user_inator import ConfigManager
+from cerebrum_core.user_inator import ConfigManager, should_use_cloud
+from models.model_inator import UserConfig
 
 OLLAMA_CLOUD = "https://ollama.com"
 
@@ -208,3 +209,74 @@ def ollama_cloud_call(
         raise ValueError("Ollama cloud returned no response content.")
 
     return _parse_model_json(response_text)
+
+
+def ollama_chat_text(
+    prompt: str,
+    system_prompt: str = "",
+    config: UserConfig | None = None,
+    *,
+    temperature: float = 0.2,
+    history: list[dict[str, str]] | None = None,
+) -> str:
+    """Free-text chat completion (local or cloud).
+
+    The other invokers in this module pass `format=` because their callers
+    want structured JSON. Chat answers are prose; forcing a schema here would
+    make Ollama return an empty/JSON blob instead of an answer, so this path
+    deliberately sends no `format`.
+
+    `history` is prior turns in chronological order (`role`/`content`). It is
+    inserted between the system prompt and the current user prompt so callers
+    that persist chat can opt into multi-turn answers without duplicating the
+    message-assembly logic.
+    """
+    cfg = config or ConfigManager().load_config()
+
+    messages: list[dict[str, str]] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    for turn in history or []:
+        role = turn.get("role")
+        content = turn.get("content")
+        if role in {"system", "user", "assistant"} and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": prompt})
+
+    if should_use_cloud(cfg):
+        model = str(
+            getattr(cfg.models, "cloud_chat_model", cfg.models.cloud_model)
+        )
+        client = Client(
+            host=OLLAMA_CLOUD,
+            headers={"Authorization": f"Bearer {_api_key()}"},
+        )
+        response = client.chat(
+            model=model,
+            messages=messages,
+            options={"temperature": temperature},
+        )
+        message = response.message or {}
+        response_text = (
+            message.get("content", "")
+            if isinstance(message, dict)
+            else getattr(message, "content", "") or ""
+        )
+    else:
+        base_url = getattr(
+            cfg.models, "ollama_base_url", "http://127.0.0.1:11434"
+        )
+        payload = {
+            "model": cfg.models.chat_model,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": temperature, "num_ctx": 8192},
+        }
+        resp = requests.post(f"{base_url}/api/chat", json=payload, timeout=600)
+        resp.raise_for_status()
+        response_text = (resp.json().get("message") or {}).get("content", "")
+
+    if not response_text:
+        raise ValueError("Ollama returned no chat response content.")
+
+    return response_text.strip()

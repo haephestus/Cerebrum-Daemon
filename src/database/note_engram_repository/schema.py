@@ -474,8 +474,14 @@ CREATE INDEX IF NOT EXISTS idx_lp_evidence_user_axis
 -- for Tier-1 (already in the KB) or a provider name for external tiers.
 -- `status` tracks the candidate → accepted → ingested lifecycle; `in_kb` +
 -- `file_fingerprint` are set once a reading lives in the knowledge base.
+-- `page` is the 1-indexed PDF page of the best chunk hit (KB source only;
+-- migration 0004 adds it to pre-existing tables).
+-- `seed_hash` is the sha256 fingerprint of the seed the candidates were
+-- written from — the route's read-through check that candidates still match
+-- the note's current overview (migration 0005 adds it to pre-existing tables).
 -- `addresses` is a JSON list of the weak-areas/gaps the reading speaks to.
--- New table → CREATE IF NOT EXISTS covers fresh + existing DBs; no migration.
+-- New table → CREATE IF NOT EXISTS covers fresh DBs; column additions on
+-- existing tables go through migrations.py.
 CREATE TABLE IF NOT EXISTS suggested_readings (
   id               TEXT PRIMARY KEY,
   user_id          TEXT NOT NULL REFERENCES users(id),
@@ -490,6 +496,11 @@ CREATE TABLE IF NOT EXISTS suggested_readings (
   addresses        TEXT NOT NULL DEFAULT '[]',
   score            REAL NOT NULL DEFAULT 0.0,
   in_kb            INTEGER NOT NULL DEFAULT 0,
+  page             INTEGER,
+  seed_hash        TEXT,
+  context_refs     TEXT NOT NULL DEFAULT '[]',
+  addresses_findings TEXT NOT NULL DEFAULT '[]',
+  origin           TEXT NOT NULL DEFAULT 'kb_search',
   status           TEXT NOT NULL DEFAULT 'candidate',
   created_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );

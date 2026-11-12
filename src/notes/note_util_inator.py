@@ -484,6 +484,70 @@ def read_page_analysis(notes_dir: Path, filename: str, page_id: str) -> dict | N
     return None
 
 
+def read_note_markdown(notes_dir: Path, filename: str) -> str:
+    """Render a note's pages as markdown for grounded chat.
+
+    Note-scoped chat needs the learner's own text as a source. The note is
+    stored as AppFlowy-style page documents, so the same renderer the
+    chunker uses is the only correct way to get it back. Returns "" for a
+    missing/unreadable note — callers treat that as "no note context" rather
+    than failing the request.
+    """
+    try:
+        note = _load_note_skip_ink(notes_dir, filename)
+    except Exception:
+        return ""
+
+    renderer = NoteToMarkdownInator()
+    parts = [
+        renderer.flatten(page.document or {})
+        for page in note.pages
+    ]
+    return "\n\n".join(part for part in parts if part).strip()
+
+
+def read_note_context_refs(notes_dir: Path, filename: str) -> list[dict]:
+    """Union of the KB chunks this note's analysis was grounded against.
+
+    Page `analysis.json` stores `context_refs` per analysed chunk. The union
+    is deduplicated by (file_fingerprint, chunk_index) and annotated with the
+    note chunk indices that used each ref, so callers can build suggested
+    readings from the actual retrieval context and show which part of the
+    note a passage relates to. Returns [] for unanalysed or pre-provenance
+    notes — never raises into a request path.
+    """
+    try:
+        note = _load_note_skip_ink(notes_dir, filename)
+    except Exception:
+        return []
+
+    by_key: dict[tuple[str, int], dict] = {}
+    for page in note.pages:
+        page_analysis = read_page_analysis(notes_dir, filename, page.page_id)
+        if not page_analysis:
+            continue
+        for chunk in page_analysis.get("chunks", []) or []:
+            note_chunk_index = chunk.get("chunk_index")
+            for ref in chunk.get("context_refs", []) or []:
+                if not isinstance(ref, dict):
+                    continue
+                fp = ref.get("file_fingerprint")
+                kb_chunk_index = ref.get("chunk_index")
+                if not fp or kb_chunk_index is None:
+                    continue
+                key = (fp, kb_chunk_index)
+                slot = by_key.get(key)
+                if slot is None:
+                    slot = {**ref, "note_chunk_indices": []}
+                    by_key[key] = slot
+                if (
+                    note_chunk_index is not None
+                    and note_chunk_index not in slot["note_chunk_indices"]
+                ):
+                    slot["note_chunk_indices"].append(note_chunk_index)
+    return list(by_key.values())
+
+
 def write_note_overview(notes_dir: Path, filename: str, overview: dict) -> None:
     """Merge the note-level analysis overview into manifest.json (general note
     data lives there). Read-modify-write so the rest of the manifest is kept."""

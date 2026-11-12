@@ -147,6 +147,63 @@ def _add_user_password_hash(conn: sqlite3.Connection) -> None:
         logger.info("migration: added users.password_hash")
 
 
+def _add_suggested_reading_page(conn: sqlite3.Connection) -> None:
+    """Add suggested_readings.page (best-hit 1-indexed PDF page for KB-backed
+    suggestions; SCHEMA_SQL only adds it to fresh tables). Guarded: no-op once
+    the column is present. Existing rows keep NULL — 'no page known' — until
+    the next suggest run rewrites the candidates."""
+    cols = _columns(conn, "suggested_readings")
+    if not cols:
+        return  # table absent (shouldn't happen after SCHEMA_SQL) — nothing to do
+    if "page" not in cols:
+        conn.execute("ALTER TABLE suggested_readings ADD COLUMN page INTEGER")
+        logger.info("migration: added suggested_readings.page")
+
+
+def _add_suggested_reading_seed_hash(conn: sqlite3.Connection) -> None:
+    """Add suggested_readings.seed_hash (sha256 of the seed the candidates
+    were written from; SCHEMA_SQL only adds it to fresh tables). Guarded:
+    no-op once the column is present. Existing rows keep NULL — 'unknown
+    freshness' — which the route's read-through check treats as a mismatch,
+    so the next suggest run re-stamps them."""
+    cols = _columns(conn, "suggested_readings")
+    if not cols:
+        return  # table absent (shouldn't happen after SCHEMA_SQL) — nothing to do
+    if "seed_hash" not in cols:
+        conn.execute("ALTER TABLE suggested_readings ADD COLUMN seed_hash TEXT")
+        logger.info("migration: added suggested_readings.seed_hash")
+
+
+def _add_suggested_reading_provenance(conn: sqlite3.Connection) -> None:
+    """Add suggested_readings provenance columns (SCHEMA_SQL only adds them to
+    fresh tables): context_refs (the analysis retrieval refs a context-origin
+    reading was built from), addresses_findings (analysis finding ids), and
+    origin ('context' / 'kb_search' / 'model'). Guarded per column: no-op once
+    present. Existing rows keep the defaults — no provenance, treated as
+    kb_search — until the next suggest run rewrites the candidates."""
+    cols = _columns(conn, "suggested_readings")
+    if not cols:
+        return  # table absent (shouldn't happen after SCHEMA_SQL) — nothing to do
+    if "context_refs" not in cols:
+        conn.execute(
+            "ALTER TABLE suggested_readings "
+            "ADD COLUMN context_refs TEXT NOT NULL DEFAULT '[]'"
+        )
+        logger.info("migration: added suggested_readings.context_refs")
+    if "addresses_findings" not in cols:
+        conn.execute(
+            "ALTER TABLE suggested_readings "
+            "ADD COLUMN addresses_findings TEXT NOT NULL DEFAULT '[]'"
+        )
+        logger.info("migration: added suggested_readings.addresses_findings")
+    if "origin" not in cols:
+        conn.execute(
+            "ALTER TABLE suggested_readings "
+            "ADD COLUMN origin TEXT NOT NULL DEFAULT 'kb_search'"
+        )
+        logger.info("migration: added suggested_readings.origin")
+
+
 # Ordered migration list. Ids are the source of truth in schema_migrations.
 _MIGRATIONS: list[Migration] = [
     (
@@ -163,6 +220,21 @@ _MIGRATIONS: list[Migration] = [
         "0003_add_user_password_hash",
         "Add users.password_hash for credential-backed accounts",
         _add_user_password_hash,
+    ),
+    (
+        "0004_add_suggested_reading_page",
+        "Add suggested_readings.page (best-hit PDF page for KB suggestions)",
+        _add_suggested_reading_page,
+    ),
+    (
+        "0005_add_suggested_reading_seed_hash",
+        "Add suggested_readings.seed_hash (seed freshness fingerprint)",
+        _add_suggested_reading_seed_hash,
+    ),
+    (
+        "0006_add_suggested_reading_provenance",
+        "Add suggested_readings context_refs / addresses_findings / origin",
+        _add_suggested_reading_provenance,
     ),
 ]
 

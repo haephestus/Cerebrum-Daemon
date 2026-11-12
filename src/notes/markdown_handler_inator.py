@@ -364,23 +364,112 @@ class MarkdownConverter:
         .pageoffsets sidecar uses, so chunk pages map straight onto it.
 
         Entries with no resolved page destination (page <= 0) are dropped.
-        Returns [] when the PDF ships no embedded outline (common for
-        scanned or exported PDFs — the printed-TOC fallback is a later step).
+        When the PDF ships no embedded outline (common for scanned or
+        exported PDFs), synthesizes entries from large-font headings so
+        the reader still gets navigable Contents. The synthesized list
+        carries the same [level, title, page] shape and is marked by
+        generation in logs only; the fingerprint is untouched because the
+        source PDF bytes are never rewritten here.
         """
         import pymupdf
 
         try:
             doc = pymupdf.open(filepath)
             raw = doc.get_toc(simple=True)  # [[level, title, page], ...]
+            toc = [
+                [level, title, page]
+                for (level, title, page) in raw
+                if page and page > 0
+            ]
+            if toc:
+                logger.info(f"Extracted TOC: {len(toc)} entries (embedded)")
+                doc.close()
+                return toc
+            # No embedded outline — synthesize from typographic headings.
+            # Runs after _maybe_ocr_in_place, so scanned pages have a text
+            # layer to read. Best-effort: empty on failure.
+            synthesized = self._synthesize_toc(doc)
             doc.close()
+            logger.info(f"Extracted TOC: {len(synthesized)} entries (synthesized)")
+            return synthesized
         except Exception as e:
             logger.warning(f"Failed to extract TOC: {e}")
             return []
 
-        toc = [
-            [level, title, page] for (level, title, page) in raw if page and page > 0
+    def _synthesize_toc(self, doc) -> list:
+        """
+        Synthesize [level, title, page] entries from large-font lines.
+
+        Heuristic (deterministic, no LLM): scan each page's dict spans,
+        treat lines whose max font size is clearly above body size as
+        headings, drop sentence-like lines (trailing period, too long),
+        and bucket levels by relative font size (largest -> level 1).
+        Capped and deduped so the sidecar stays navigable, not noisy.
+        """
+        candidates: list[tuple[float, str, int]] = []  # (size, text, page)
+        all_sizes: list[float] = []
+
+        for pno in range(len(doc)):
+            page_no = pno + 1
+            try:
+                data = doc[pno].get_text("dict")
+            except Exception:
+                continue
+            for block in data.get("blocks", []):
+                for line in block.get("lines", []):
+                    spans = line.get("spans", [])
+                    if not spans:
+                        continue
+                    for s in spans:
+                        size = s.get("size", 0)
+                        if size:
+                            all_sizes.append(size)
+                    text = "".join(s.get("text", "") for s in spans).strip()
+                    if not text:
+                        continue
+                    max_size = max(s.get("size", 0) for s in spans)
+                    # Title-like: short, no sentence terminator, not a number.
+                    if len(text) < 3 or len(text) > 90:
+                        continue
+                    if text.endswith((".", ",", ";", ":")):
+                        continue
+                    if text.isdigit():
+                        continue
+                    candidates.append((max_size, text, page_no))
+
+        if not candidates or not all_sizes:
+            return []
+
+        all_sizes.sort()
+        body_size = all_sizes[len(all_sizes) // 2]
+        if body_size <= 0:
+            body_size = 11.0
+        # Heading threshold: clearly larger than body.
+        headings = [
+            (sz, txt, pg)
+            for (sz, txt, pg) in candidates
+            if sz >= max(14.0, body_size * 1.2)
         ]
-        logger.info(f"Extracted TOC: {len(toc)} entries")
+        if not headings:
+            return []
+
+        present = sorted({sz for sz, _, _ in headings}, reverse=True)
+        # Map largest distinct size -> level 1, next -> level 2, etc.
+        size_to_level = {sz: i + 1 for i, sz in enumerate(present[:4])}
+
+        toc: list[list] = []
+        seen_last: tuple[str, int] | None = None
+        for sz, txt, pg in headings:
+            level = size_to_level.get(sz, 4)
+            if seen_last == (txt, pg):
+                continue
+            # Drop consecutive duplicates on the same page (running heads).
+            if toc and toc[-1][1] == txt and toc[-1][2] == pg:
+                continue
+            toc.append([level, txt, pg])
+            seen_last = (txt, pg)
+            if len(toc) >= 200:
+                break
         return toc
 
     # Caption anchors near a figure, and the minimum size (points) below which

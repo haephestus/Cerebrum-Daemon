@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api import (
     routes_bubble,
+    routes_chat,
     routes_knowledgebase,
     routes_learning_center,
     routes_org,
@@ -92,6 +93,7 @@ async def lifespan(app: FastAPI):
     app.include_router(routes_org.org_router)
     app.include_router(routes_knowledgebase.router)
     app.include_router(routes_bubble.bubble_router)
+    app.include_router(routes_chat.chat_router)
     # app.include_router(routes_projects.project_router)
     app.include_router(routes_learning_center.router_learn)
     app.include_router(routes_study_plan.router_study_plan)

@@ -19,10 +19,13 @@ from common.archive_inator import AnalysisArchiveInator  # [ADDED]
 from common.cache_inator import AnalysisCacheInator, RetrievalCacheInator
 from common.file_util_inator import CerebrumPaths, knowledgebase_index_inator
 from common.ollama_compat.invoker_inator import ollama_local_call
+from database.file_registry_inator import FileRegisterInator
 from database.note_chunk_registry_inator import NoteChunkRegisterInator
+from database.note_engram_repository import NoteEngramRepository
 from models.model_inator import TranslatedQuery
 from vectorstore.embeddings_inator import get_embeddings
 from vectorstore.faiss_store_inator import get_or_create_store
+from vectorstore.retrieve_inator import build_grounded_context
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +79,24 @@ class ChunkAnalyserInator:
         self.note = note  # [ADDED] NoteStorage reference needed for archiving
 
         self.note_chunk_registry = NoteChunkRegisterInator()
+
+        # Access-control principal for retrieval. Analysis context is built
+        # from the KB vector stores, which can contain files scoped to other
+        # users/orgs; every retrieved doc must pass filter_visible before it
+        # reaches the prompt (and therefore before its refs can be surfaced
+        # as suggested readings). A missing owner means public-only.
+        self._files = FileRegisterInator()
+        try:
+            repo = NoteEngramRepository()
+            note_row = repo.get_note(note_id) or {}
+            self._user_id = note_row.get("user_id")
+            self._org_ids = (
+                repo.get_user_org_ids(self._user_id) if self._user_id else []
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logging.warning("[INIT] could not resolve note owner: %s", exc)
+            self._user_id = None
+            self._org_ids = []
 
         # LLM / embedding config
         config = ConfigManager().load_config()
@@ -831,6 +852,7 @@ class ChunkAnalyserInator:
                     f"[RETRIEVE] {route['domain']}/{route['subject']}: "
                     f"{len(results)} results from FAISS"
                 )
+                results = self._filter_visible_docs(results)
 
                 new_docs = [d for d in results if d.page_content not in seen_content]
                 for i, doc in enumerate(new_docs):
@@ -859,79 +881,57 @@ class ChunkAnalyserInator:
         logging.info(f"[RETRIEVE] total retrieved_docs: {len(self.retrieved_docs)}")
         return self.retrieved_docs
 
-    def _build_context(self, top_k: int) -> str:
-        seen: set[str] = set()
-        dedup: list[Document] = []
-        for doc in self.retrieved_docs:
-            if doc.page_content not in seen:
-                seen.add(doc.page_content)
-                dedup.append(doc)
-        logging.info(
-            f"[CONTEXT] {len(dedup)} unique docs (from {len(self.retrieved_docs)})"
-        )
+    def _filter_visible_docs(self, docs: list[Document]) -> list[Document]:
+        """Drop retrieved chunks whose source file this note's owner can't see.
 
-        self.context_refs = []  # authoritative location data, side-channel
-        parts: list[str] = []
-
-        for doc in dedup[:top_k]:
-            md = doc.metadata or {}
-            content = doc.page_content
-            # only strip a leading annotation, not any "-->" in the text
-            if content.lstrip().startswith("<!--") and "-->" in content:
-                content = content[content.index("-->") + 3 :].strip()
-            if not content:
-                continue
-
-            ref_no = len(parts) + 1  # stays contiguous even if a doc is skipped
-            # `original_name` is what the vector store actually writes; the
-            # legacy `source`/`title`/`chunk_id` keys are kept as fallbacks for
-            # docs embedded before this was the shape. Anything else is not a
-            # source name — don't invent a plausible-looking one.
-            source = (
-                md.get("original_name")
-                or md.get("source")
-                or md.get("title")
-                or md.get("chunk_id")
-            )
-            location = {
-                k: md[k]
-                for k in ("pdf_page_start", "pdf_page_end", "byte_start", "byte_end")
-                if md.get(k) is not None
-            }
-            # The durable identity of a retrieved chunk: the pair
-            # /kb/locate/{file_fingerprint}/{chunk_index} resolves back to the
-            # source document. Carried on every ref so a consumer can re-resolve
-            # the page even if the coordinate snapshot below is absent (older
-            # embeddings, or a chunk with no page attribution).
-            join_key = {
-                k: md[k]
-                for k in ("file_fingerprint", "chunk_index")
-                if md.get(k) is not None
-            }
-            ref = {
-                "ref": ref_no,
-                "source": source or f"ref_{ref_no}",
-                **join_key,
-                **location,
-            }
-            # A ref that carries neither a join key nor coordinates can't be
-            # resolved by the reader — flag it rather than let it pass as a
-            # usable provenance record.
-            if not join_key and not location:
-                ref["unresolved"] = True
-            self.context_refs.append(ref)
-
-            header = f"[REF {ref_no} | Source: {source or 'unknown'}"
-            if "pdf_page_start" in location:
-                header += f" | Page: {location['pdf_page_start']}-{location.get('pdf_page_end', location['pdf_page_start'])}"
-            if "byte_start" in location:
-                header += (
-                    f" | Bytes: {location['byte_start']}-{location.get('byte_end')}"
+        FAISS stores are bubble-wide; without this, a note analysis can read
+        (and later cite/recommend) a file scoped to another user. Docs with no
+        `file_fingerprint` cannot be access-checked, so they're dropped rather
+        than passed through unchecked.
+        """
+        fingerprints: list[str] = []
+        for doc in docs:
+            fp = (doc.metadata or {}).get("file_fingerprint")
+            if fp and fp not in fingerprints:
+                fingerprints.append(fp)
+        if not fingerprints:
+            if docs:
+                logging.warning(
+                    "[RETRIEVE] dropped %d doc(s) with no fingerprint "
+                    "(cannot access-check)",
+                    len(docs),
                 )
-            header += "]"
-            parts.append(f"{header}\n{content}")
+            return []
+        visible = set(
+            self._files.filter_visible(
+                fingerprints, self._user_id, self._org_ids
+            )
+        )
+        # Preserve retrieval order: this list feeds top_k selection, so
+        # regrouping by fingerprint would change which chunks make the cut.
+        kept = [
+            d
+            for d in docs
+            if (d.metadata or {}).get("file_fingerprint") in visible
+        ]
+        dropped = len(docs) - len(kept)
+        if dropped:
+            logging.warning(
+                "[RETRIEVE] access filter dropped %d/%d doc(s)", dropped, len(docs)
+            )
+        return kept
 
-        return "\n\n---\n\n".join(parts)
+    def _build_context(self, top_k: int) -> str:
+        # Filter again here: cached/archived retrieval sets can predate the
+        # access check in _retrieve_inator (or have been cached from a route
+        # that returned before this fix), and context is built from whichever
+        # source won. No doc reaches the prompt without a visibility check.
+        self.retrieved_docs = self._filter_visible_docs(self.retrieved_docs)
+        # Shared with the chat path so analysis and chat can't drift on how
+        # retrieved chunks are formatted or which provenance keys they carry.
+        context, refs = build_grounded_context(self.retrieved_docs, top_k)
+        self.context_refs = refs  # authoritative location data, side-channel
+        return context
 
     def _load_chunk_cache(self, chunk_index: int) -> dict | None:
         if self.note is None:

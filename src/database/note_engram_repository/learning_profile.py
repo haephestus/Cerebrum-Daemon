@@ -20,7 +20,6 @@ domain edge), so the DB doesn't change when the axis set evolves.
 from __future__ import annotations
 
 import json
-from typing import Optional
 
 from ._base import _id
 
@@ -78,7 +77,15 @@ class LearningProfileMixin:
         """Append a single behavioural signal to the evidence log."""
         self.add_profile_evidence_batch(
             user_id,
-            [{"source": source, "axis": axis, "value": value, "weight": weight, "ref": ref}],
+            [
+                {
+                    "source": source,
+                    "axis": axis,
+                    "value": value,
+                    "weight": weight,
+                    "ref": ref,
+                }
+            ],
         )
 
     def add_profile_evidence_batch(self, user_id: str, rows: list[dict]) -> None:
@@ -149,9 +156,7 @@ class LearningProfileMixin:
                     ],
                 )
 
-    def get_profile_evidence(
-        self, user_id: str, axis: str | None = None
-    ) -> list[dict]:
+    def get_profile_evidence(self, user_id: str, axis: str | None = None) -> list[dict]:
         """The evidence log for a user, oldest first (so callers can also read
         it as a growth trajectory). Optionally filtered to one axis."""
         conn = self._get_conn()

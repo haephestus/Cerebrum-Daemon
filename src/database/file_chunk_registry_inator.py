@@ -5,6 +5,29 @@ from typing import List, Optional
 from common.file_util_inator import CerebrumPaths
 
 
+# The structural columns every chunk lookup returns. Kept in one place so
+# `get_chunk` and `get_chunks` can't drift on column order.
+_CHUNK_COLUMNS = (
+    "file_fingerprint",
+    "chunk_fingerprint",
+    "chunk_index",
+    "byte_start",
+    "byte_end",
+    "token_count",
+    "chunk_type",
+    "parent_chunk_index",
+    "pdf_page_start",
+    "pdf_page_end",
+    "embedded",
+    "section_path",
+    "section_title",
+    "chapter_title",
+    "question_number",
+    "marks",
+    "zone",
+)
+
+
 # ==========================================================
 # Chunk Registry
 # ==========================================================
@@ -82,6 +105,15 @@ class FileChunkRegisterInator:
         # Structural zone (front_matter/body/glossary/index/appendix/...).
         if "zone" not in existing_cols:
             cur.execute("ALTER TABLE chunks ADD COLUMN zone TEXT")
+
+        # The unique (file_fingerprint, chunk_fingerprint, chunk_index) index
+        # can't serve (file_fingerprint, chunk_index) lookups. Retrieval
+        # hydration and neighbor expansion both resolve by that pair, so give
+        # them a covering index instead of a table scan per candidate.
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chunks_file_index "
+            "ON chunks(file_fingerprint, chunk_index)"
+        )
 
         conn.commit()
         conn.close()
@@ -237,26 +269,10 @@ class FileChunkRegisterInator:
         conn = sqlite3.connect(self.db_path)
         cur = conn.cursor()
 
+        columns = ", ".join(_CHUNK_COLUMNS)
         cur.execute(
-            """
-            SELECT
-                file_fingerprint,
-                chunk_fingerprint,
-                chunk_index,
-                byte_start,
-                byte_end,
-                token_count,
-                chunk_type,
-                parent_chunk_index,
-                pdf_page_start,
-                pdf_page_end,
-                embedded,
-                section_path,
-                section_title,
-                chapter_title,
-                question_number,
-                marks,
-                zone
+            f"""
+            SELECT {columns}
             FROM chunks
             WHERE file_fingerprint = ?
               AND chunk_index = ?
@@ -269,26 +285,50 @@ class FileChunkRegisterInator:
         if row is None:
             return None
 
-        columns = [
-            "file_fingerprint",
-            "chunk_fingerprint",
-            "chunk_index",
-            "byte_start",
-            "byte_end",
-            "token_count",
-            "chunk_type",
-            "parent_chunk_index",
-            "pdf_page_start",
-            "pdf_page_end",
-            "embedded",
-            "section_path",
-            "section_title",
-            "chapter_title",
-            "question_number",
-            "marks",
-            "zone",
-        ]
-        return dict(zip(columns, row))
+        return dict(zip(_CHUNK_COLUMNS, row))
+
+    def get_chunks(
+        self, refs: List[tuple[str, int]]
+    ) -> dict[tuple[str, int], dict]:
+        """Batch-resolve (file_fingerprint, chunk_index) → structural row.
+
+        Retrieval selects 15-30 candidates per route; doing one SQLite
+        connection per candidate is the wrong shape. This resolves the whole
+        candidate set in one pass (chunked to stay under SQLite's bound
+        parameter limit) and keys the result by the same pair the vector
+        store carries.
+        """
+        unique_refs = list(dict.fromkeys(refs))
+        if not unique_refs:
+            return {}
+
+        columns = ", ".join(_CHUNK_COLUMNS)
+        resolved: dict[tuple[str, int], dict] = {}
+
+        # Two bound parameters per ref. 400 refs = 800 params, comfortably
+        # under SQLite's default 999-variable limit.
+        for start in range(0, len(unique_refs), 400):
+            batch = unique_refs[start : start + 400]
+            where = " OR ".join(
+                "(file_fingerprint = ? AND chunk_index = ?)" for _ in batch
+            )
+            params = [value for ref in batch for value in ref]
+
+            conn = sqlite3.connect(self.db_path)
+            cur = conn.cursor()
+            cur.execute(
+                f"SELECT {columns} FROM chunks WHERE {where}",
+                params,
+            )
+            rows = cur.fetchall()
+            conn.close()
+
+            for row in rows:
+                record = dict(zip(_CHUNK_COLUMNS, row))
+                key = (record["file_fingerprint"], record["chunk_index"])
+                resolved[key] = record
+
+        return resolved
 
     def show_all_inator(self):
         conn = sqlite3.connect(self.db_path)

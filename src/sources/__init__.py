@@ -21,6 +21,11 @@ class Seed:
     topic: str = ""
     weak_areas: list[str] = field(default_factory=list)
     knowledge_gaps: list[str] = field(default_factory=list)
+    # The exact KB chunks the note's analysis was grounded against. Carried
+    # from `analysis.json` → suggestion generation so the primary suggested
+    # readings are the material the diagnosis actually used, not a fresh
+    # similarity search that only knows the overview's topic/weak areas.
+    context_refs: list[dict] = field(default_factory=list)
 
     def queries(self) -> list[tuple[str, str]]:
         """(query_text, addresses) pairs to search on. Each weak area / gap is
@@ -57,6 +62,19 @@ class SuggestedReading:
     addresses: list[str] = field(default_factory=list)
     score: float = 0.0
     in_kb: bool = False
+    # Best 1-indexed PDF page to open at — the start page of the strongest
+    # chunk hit for this document. None when the source can't place the hit
+    # on a page (external providers, non-PDF ingests).
+    page: int | None = None
+    # Provenance: the exact retrieval refs that make this a grounded reading
+    # (context-origin rows) and the finding ids the analysis tied to it.
+    # Both are persisted so the client can show *why* a reading was surfaced
+    # and open the exact passage, not a fresh best-hit guess.
+    context_refs: list[dict] = field(default_factory=list)
+    addresses_findings: list[str] = field(default_factory=list)
+    # "context" = from the analysis retrieval; "kb_search" = gap-seeded search;
+    # "model" = proposal from the overview's suggested_sources (advisory only).
+    origin: str = "kb_search"
 
 
 @runtime_checkable

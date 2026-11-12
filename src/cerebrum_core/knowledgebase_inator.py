@@ -166,6 +166,16 @@ class KnowledgebaseManager:
         subjects: list[str] | None = None,
         k: int = 5,
     ) -> list[dict[str, Any]]:
+        """Top-k chunks for `query` across every visible collection, sorted
+        BEST-FIRST by `distance` (FAISS IndexFlatL2 — lower is closer).
+
+        Each result carries `distance: float` alongside content/metadata, so
+        callers can apply a relevance floor instead of trusting that
+        everything returned is worth using. The cross-collection sort is part
+        of the contract: collection iteration order is directory order, so
+        unsorted position says nothing about relevance (kb_source rank scores
+        and both other callers assume closest-first).
+        """
         all_collections = self.list_all_collections()
         results = []
 
@@ -181,9 +191,9 @@ class KnowledgebaseManager:
                     coll_info["domain"],
                     coll_info["subject"],
                 )
-                docs = store.similarity_search(query, k=k)
+                docs = store.similarity_search_with_score(query, k=k)
 
-                for doc in docs:
+                for doc, distance in docs:
                     results.append(
                         {
                             "domain": coll_info["domain"],
@@ -191,6 +201,7 @@ class KnowledgebaseManager:
                             "collection": coll_info["collection_name"],
                             "content": doc.page_content,
                             "metadata": doc.metadata,
+                            "distance": float(distance),
                         }
                     )
             except Exception as e:
@@ -198,6 +209,7 @@ class KnowledgebaseManager:
                     f"Failed to search in {coll_info['domain']}/{coll_info['subject']}: {e}"
                 )
 
+        results.sort(key=lambda r: r["distance"])
         return results
 
     def delete_collection(

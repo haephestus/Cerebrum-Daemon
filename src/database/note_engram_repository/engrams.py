@@ -183,6 +183,36 @@ class EngramsMixin:
             conn.close()
 
     # -----------------------------------------------------------------------
+    # Generic deletion (already-built Engram dataclass)
+    # -----------------------------------------------------------------------
+
+    # TODO: should be filterable by tags and etc
+    def delete_engram(self, engram: Engram) -> None:
+        conn = self._get_conn()
+        try:
+            conn.execute(
+                """
+                DELETE FROM engrams where id = ? 
+                AND bubble_id = ? 
+                AND note_id = ? 
+                AND type = ?
+                AND target_cognitive_level  = ?
+                """,
+                (
+                    engram.id,
+                    engram.bubble_id,
+                    engram.note_id,
+                    engram.type.value,
+                    engram.target_cognitive_level,
+                    # json.dumps(engram.tags),
+                    # int(engram.is_active),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    # -----------------------------------------------------------------------
     # Type-specific engram creation — take the RAW dict(s) a generator
     # emits (matching engram_mcq_v1 / engram_flashcard_v1 /
     # engram_short_question_v1 / engram_long_question_v1 shapes) and write
