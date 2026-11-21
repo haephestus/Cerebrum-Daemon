@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.attempts
+database.note_engram_repository.attempts
 =================================================================
 Everything on engram_attempts plus the four per-type response tables
 (mcq_responses, flashcard_responses, short_question_responses,
@@ -14,15 +14,7 @@ from __future__ import annotations
 import json
 from typing import Optional
 
-from cerebrum_core.engrams.core.types import (
-    DimensionScores,
-    EngramAttempt,
-    FlashcardResponse,
-    GraderType,
-    LongQuestionResponse,
-    MCQResponse,
-    QuizResponse,
-)
+from features.engrams.core.types import DimensionScores, EngramAttempt, FlashcardResponse, GraderType, LongQuestionResponse, MCQResponse, QuizResponse
 
 
 class AttemptsMixin:
@@ -218,6 +210,36 @@ class AttemptsMixin:
         finally:
             conn.close()
 
+    def void_attempts_for_engram(
+        self, engram_id: str, user_id: str, reason: str
+    ) -> list[str]:
+        """Mark every attempt this learner made on an engram as void.
+
+        CROSS-REPO CONTRACT: this is a void, not a regrade. Scores, grader and
+        per-type response rows are left untouched so attempt history stays
+        auditable; callers must exclude voided rows from mastery and reporting.
+        Idempotent — re-running returns the ids already voided.
+        """
+        conn = self._get_conn()
+        try:
+            rows = conn.execute(
+                "SELECT id FROM engram_attempts "
+                "WHERE engram_id = ? AND user_id = ? ORDER BY attempted_at, id",
+                (engram_id, user_id),
+            ).fetchall()
+            ids = [r["id"] for r in rows]
+            if ids:
+                conn.executemany(
+                    "UPDATE engram_attempts "
+                    "SET voided = 1, voided_at = datetime('now'), void_reason = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    [(reason, aid, user_id) for aid in ids],
+                )
+                conn.commit()
+            return ids
+        finally:
+            conn.close()
+
     def get_recent_attempt_scores(
         self, engram_id: str, user_id: str, limit: int = 10
     ) -> list[float]:
@@ -227,6 +249,7 @@ class AttemptsMixin:
                 """
                 SELECT score FROM engram_attempts
                 WHERE engram_id = ? AND user_id = ? AND score IS NOT NULL
+                  AND COALESCE(voided, 0) = 0
                 ORDER BY attempted_at DESC LIMIT ?
                 """,
                 (engram_id, user_id, limit),

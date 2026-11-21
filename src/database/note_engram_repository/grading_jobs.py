@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.grading_jobs
+database.note_engram_repository.grading_jobs
 =====================================================================
 Backs grading.worker.SQLiteWorkerLoop: CRUD on grading_jobs plus the
 join needed to reassemble a GradingJobPayload for one attempt, so the

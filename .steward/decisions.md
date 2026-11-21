@@ -60,4 +60,25 @@
 - **Decision**: Keep scaffolded phase numbers/titles as-is; map shipped work onto them with evidence-tagged `[x]`. Project-native "gap 1"/"gap 3" language maps into Phase 2 items, not new phases.
 - **Consequences**: Roadmap now reflects reality; future phases must extend Phase 2+ checklists rather than invent parallel numbering.
 
+## ADR-0009 — Engram due date lives on mastery, not on attempts; no Anki/FSRS
+- **Status**: accepted
+- **Date**: 2026-08/09 (engram scheduler work this session)
+- **Context**: Engram scheduling freezes on serverless (ADR-0007) and requeueing failed grading rows exposed how a "when is it due" question must be answered. Two candidate homes for the due timestamp: the attempt/engram record, or the learner's mastery row.
+- **Decision**: The single source of scheduling truth is the **mastery row's `next_due_at`** (schema `engram_mastery.next_due_at`, upsert `next_due_at=excluded.next_due_at`, read side `next_due_at <= datetime('now', '+1 day')`); a new engram is **seeded with its due date at enqueue time** (not computed lazily on read). No Anki, FSRS, or external spaced-repetition service is introduced — the SM-2 scheduler with cognitive gating/isolation stays the sole oracle (ADR-0007 keeps grading workers local-only).
+- **Consequences**: `next_due_at` moves with the mastery state, so attempts (which are per-engram) never duplicate scheduling decisions. Seeding at enqueue keeps the due clock starting from creation, not from first successful grade; scheduling stays deterministic and offline-viable. Changing the scheduling oracle later (FSRS) is confined to the mastery row — wire-neutral for clients per ADR-0004.
+
+## ADR-0010 — Engram corrections are in-place and regraded
+- **Status**: superseded by ADR-0011
+- **Date**: 2026-11-21
+- **Context**: A learner hit an MCQ where the stored answer key was wrong (LILO keyed correct for a stack question; LIFO is correct). Grading logic was right — the content was not. Regenerating would orphan the attempt history, while a client-side patch would diverge from daemon-owned grading state (ADR-0001/0004).
+- **Decision**: "Reconstruct" means an in-place edit of the existing engram's question/answer by the learner who owns the note. Corrected attempts are regraded and the daemon-owned mastery row rebuilt; no new engram id is minted.
+- **Consequences**: attempt key snapshots are rewritten, so corrections must be audited old→new. Regrade of deterministic (MCQ) attempts is feasible; AI-graded short/long attempts are not and are explicitly out of scope until a deterministic path exists. Mastery replay must suppress level-promotion generation side effects. Content revision must reach the client so cached answers are invalidated.
+
+## ADR-0011 — Bad MCQ keys are voided and regenerated, not regraded
+- **Status**: accepted
+- **Date**: 2026-11-21
+- **Context**: ADR-0010 chose in-place editing plus deterministic MCQ regrade. On reconsideration, rewriting an attempt's key snapshot and replaying mastery is unnecessary complexity for a content defect, and it cannot be extended to AI-graded engram types.
+- **Decision**: For MCQ engrams only, a learner who owns the note may mark a wrong answer key, void every attempt on that engram, deactivate it, reset its mastery row, and enqueue a fresh MCQ at the same cognitive level. Scores and feedback are never recomputed — the voided attempts simply stop counting. No in-place question/answer editing.
+- **Consequences**: attempt history is preserved with explicit void markers (schema migration required), so performance reporting must exclude voided rows. Regeneration stays asynchronous (ADR-0007) and the replacement engram gets its own id and due date (ADR-0009). Client cache invalidation is required because the old engram disappears from active listings. Flashcard/short/long are out of scope.
+
 See [[todo]] for what's open.

@@ -20,7 +20,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from cerebrum_core.topic_inator import normalize_topic, topic_slug
+from features.knowledgebase.service.topic import normalize_topic, topic_slug
 
 from ._base import _id, _now
 

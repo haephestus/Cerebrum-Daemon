@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository._base
+database.note_engram_repository._base
 ============================================================
 Shared plumbing every mixin in this package depends on: connection
 handling, the write lock, schema bootstrap, and small id/time helpers.
@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Union
 
-from common.file_util_inator import CerebrumPaths
+from features.filesystem.paths import CerebrumPaths
 
 from .schema import SCHEMA_SQL
 

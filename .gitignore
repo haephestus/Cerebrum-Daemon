@@ -1,0 +1,23 @@
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments and direnv state
+venv/
+.venv/
+.direnv/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Runtime state / logs (state lives in XDG dirs, not in the repo)
+logs/
+*.log
+
+# OS noise
+.DS_Store

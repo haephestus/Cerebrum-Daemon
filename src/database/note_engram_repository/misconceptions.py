@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.misconceptions
+database.note_engram_repository.misconceptions
 =======================================================================
 Tracks recurring misconceptions per user/engram/concept. Single method
 today; kept as its own mixin rather than folded into mastery.py because

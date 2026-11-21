@@ -1,0 +1,1 @@
+"""Engram generation implementation."""

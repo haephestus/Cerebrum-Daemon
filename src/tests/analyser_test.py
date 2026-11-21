@@ -6,10 +6,10 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent))
 
 # Import your core workspace tools
-from common.file_util_inator import CerebrumPaths
+from features.filesystem.paths import CerebrumPaths
 
 # Adjust this import to point directly to your NoteChunkerInator location
-from notes.note_util_inator import NoteChunkerInator
+from features.notes.service.note_util import NoteChunkerInator
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 

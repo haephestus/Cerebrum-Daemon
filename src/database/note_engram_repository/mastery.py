@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.mastery
+database.note_engram_repository.mastery
 ================================================================
 Per-engram mastery (engram_mastery) and topic-level aggregate mastery
 (topic_mastery). These implement the MasteryRepository ABC's
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from cerebrum_core.engrams.core.types import EngramMastery, MasteryState, TopicMastery
+from features.engrams.core.types import EngramMastery, MasteryState, TopicMastery
 
 
 class MasteryMixin:

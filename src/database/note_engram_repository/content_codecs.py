@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.content_codecs
+database.note_engram_repository.content_codecs
 =======================================================================
 Type-specific engram content (de)serialization: one write_* / read_*
 function pair per engram type (mcq, flashcard, short_question,
@@ -17,9 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from cerebrum_core.engrams.core.types import (EngramType, FlashcardContent, LongQuestionContent,
-                          LongQuestionPart, MCQContent, QuizContent,
-                          QuizQuestion)
+from features.engrams.core.types import EngramType, FlashcardContent, LongQuestionContent, LongQuestionPart, MCQContent, QuizContent, QuizQuestion
 from ._base import _id
 
 # ---------------------------------------------------------------------------

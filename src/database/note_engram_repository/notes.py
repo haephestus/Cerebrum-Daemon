@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.notes
+database.note_engram_repository.notes
 ==============================================================
 Everything that reads or writes the `notes` table: the legacy
 NoteRegisterInator registry API (kept at identical names/signatures for

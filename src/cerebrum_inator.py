@@ -4,33 +4,34 @@ import logging
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from api import (
-    routes_bubble,
-    routes_chat,
-    routes_knowledgebase,
-    routes_learning_center,
-    routes_org,
-    routes_study_plan,
-    routes_suggested_reading,
-    routes_sync,
-    routes_user,
-)
-from api.auth.daemon_auth_inator import get_or_create_daemon_key
-from api.middleware.daemon_auth_middleware import DaemonAuthMiddleware
-from cerebrum_core.engrams.grading.worker import SQLiteWorkerLoop, run_worker
-from cerebrum_core.learning_center_inator import run_generation_queue_worker
-from cerebrum_core.user_inator import ConfigManager
-from common.file_util_inator import CerebrumPaths
-from common.ollama_compat.ollama_parser_inator import OllamaManifestGenerator
-from database.file_chunk_registry_inator import FileChunkRegisterInator
-from database.file_registry_inator import FileRegisterInator
-from database.note_chunk_registry_inator import NoteChunkRegisterInator
 from database.note_engram_repository import NoteEngramRepository
-from database.planner import StudyPlanRegisterInator
-from notes.chunking_queue_inator import file_processing_queue
+from features.analysis.api import routes as routes_analysis
+from features.bubbles.api import routes as routes_bubble
+from features.chat.api import routes as routes_chat
+from features.engrams.api import routes as routes_engrams
+from features.engrams.grading.worker import SQLiteWorkerLoop, run_worker
+from features.engrams.service.generation import run_generation_queue_worker
+from features.filesystem.paths import CerebrumPaths
+from features.knowledgebase.api import routes as routes_knowledgebase
+from features.knowledgebase.repository.file_chunk_registry import FileChunkRegisterInator
+from features.knowledgebase.repository.file_registry import FileRegisterInator
+from features.notes.repository.note_chunk_registry import NoteChunkRegisterInator
+from features.notes.service.chunking_queue import file_processing_queue
+from features.ollama_compat.ollama_parser_inator import OllamaManifestGenerator
+from features.study_planner.api import routes as routes_study_plan
+from features.study_planner.repository import StudyPlanRegisterInator
+from features.suggested_reading.api import routes as routes_suggested_reading
+from features.sync.api import routes as routes_sync
+from features.user.api import routes as routes_user
+from features.user.api import routes_org
+from features.user.auth.daemon_auth_inator import get_or_create_daemon_key
+from features.user.middleware.daemon_auth_middleware import DaemonAuthMiddleware
+from features.user.service.config import ConfigManager
 
 config_manager = ConfigManager()
 logging.getLogger("watchfiles.main").setLevel(logging.WARNING)
@@ -95,7 +96,8 @@ async def lifespan(app: FastAPI):
     app.include_router(routes_bubble.bubble_router)
     app.include_router(routes_chat.chat_router)
     # app.include_router(routes_projects.project_router)
-    app.include_router(routes_learning_center.router_learn)
+    app.include_router(routes_analysis.router_analysis)
+    app.include_router(routes_engrams.router_engrams)
     app.include_router(routes_study_plan.router_study_plan)
     app.include_router(routes_suggested_reading.router_suggested_reading)
     app.include_router(routes_sync.router_sync)
@@ -139,6 +141,25 @@ def create_api_server():
 
     # %%
     app = FastAPI(lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def log_validation_error(request: Request, exc: RequestValidationError):
+        try:
+            body = await request.body()
+            body_text = body.decode("utf-8", errors="replace")
+        except Exception:
+            body_text = "<unreadable>"
+        # Keep logs bounded; validation failures can include large/ink payloads.
+        if len(body_text) > 4000:
+            body_text = body_text[:4000] + "...<truncated>"
+        logging.getLogger("cerebrum").warning(
+            "422 validation error on %s %s: %s | body=%s",
+            request.method,
+            request.url.path,
+            exc.errors(),
+            body_text,
+        )
+        return JSONResponse(status_code=422, content={"detail": exc.errors()})
 
     # Order matters: middleware added LAST runs OUTERMOST. CORS is added after
     # DaemonAuth so it wraps it — that way browser preflight (OPTIONS) is

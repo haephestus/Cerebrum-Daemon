@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.schema
+database.note_engram_repository.schema
 ==============================================================
 Single source of truth for both note tracking and engrams/mastery.
 All CREATE TABLE statements use IF NOT EXISTS, so re-running against an
@@ -268,7 +268,10 @@ CREATE TABLE IF NOT EXISTS engram_attempts (
   time_spent_ms    INTEGER,
   note_version     INTEGER,
   target_cognitive_level  INTEGER NOT NULL,
-  context_snapshot TEXT
+  context_snapshot TEXT,
+  voided           INTEGER NOT NULL DEFAULT 0,
+  voided_at        TEXT,
+  void_reason      TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_attempts_engram_user ON engram_attempts(engram_id, user_id);

@@ -65,7 +65,7 @@ def _introduce_topic_entity(conn: sqlite3.Connection) -> None:
     """
     import uuid
 
-    from cerebrum_core.topic_inator import normalize_topic, topic_slug
+    from features.knowledgebase.service.topic import normalize_topic, topic_slug
 
     if "topic_id" not in _columns(conn, "notes"):
         conn.execute("ALTER TABLE notes ADD COLUMN topic_id TEXT")
@@ -204,6 +204,30 @@ def _add_suggested_reading_provenance(conn: sqlite3.Connection) -> None:
         logger.info("migration: added suggested_readings.origin")
 
 
+def _add_engram_attempt_void(conn: sqlite3.Connection) -> None:
+    """Add the void markers used by MCQ wrong-key void-and-regenerate.
+
+    Scores and per-type response rows are deliberately untouched: a voided
+    attempt stops counting toward mastery but keeps its history. Guarded per
+    column so a partially migrated DB converges.
+    """
+    cols = _columns(conn, "engram_attempts")
+    if not cols:
+        return  # table absent (shouldn't happen after SCHEMA_SQL)
+    if "voided" not in cols:
+        conn.execute(
+            "ALTER TABLE engram_attempts "
+            "ADD COLUMN voided INTEGER NOT NULL DEFAULT 0"
+        )
+        logger.info("migration: added engram_attempts.voided")
+    if "voided_at" not in cols:
+        conn.execute("ALTER TABLE engram_attempts ADD COLUMN voided_at TEXT")
+        logger.info("migration: added engram_attempts.voided_at")
+    if "void_reason" not in cols:
+        conn.execute("ALTER TABLE engram_attempts ADD COLUMN void_reason TEXT")
+        logger.info("migration: added engram_attempts.void_reason")
+
+
 # Ordered migration list. Ids are the source of truth in schema_migrations.
 _MIGRATIONS: list[Migration] = [
     (
@@ -235,6 +259,11 @@ _MIGRATIONS: list[Migration] = [
         "0006_add_suggested_reading_provenance",
         "Add suggested_readings context_refs / addresses_findings / origin",
         _add_suggested_reading_provenance,
+    ),
+    (
+        "0007_add_engram_attempt_void",
+        "Add engram_attempts void markers for wrong-key void-and-regenerate",
+        _add_engram_attempt_void,
     ),
 ]
 

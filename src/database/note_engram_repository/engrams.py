@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.engrams
+database.note_engram_repository.engrams
 ================================================================
 Everything that reads or writes the `engrams` table itself, plus the
 type-specific constructors (add_mcq/add_flashcard/add_short_question/
@@ -15,7 +15,7 @@ import json
 import sqlite3
 from dataclasses import asdict
 
-from cerebrum_core.engrams.core.types import Engram, EngramType, MasteryState
+from features.engrams.core.types import Engram, EngramType, MasteryState
 
 from . import content_codecs
 from ._base import _id
@@ -35,6 +35,50 @@ class EngramsMixin:
             if not row:
                 return None
             return self._row_to_engram(conn, row)
+        finally:
+            conn.close()
+
+    def get_engram_for_user(
+        self, engram_id: str, user_id: str
+    ) -> Engram | None:
+        """User-scoped read for mutations. `get_engram` above is intentionally
+        unscoped for internal/worker use; never use it to authorize a client
+        request — that would give IDOR on any user's engram.
+
+        CROSS-REPO CONTRACT: ownership is derived from `notes.user_id`, never
+        from a client-supplied id, and inactive engrams are not mutable.
+        """
+        conn = self._get_conn()
+        try:
+            row = conn.execute(
+                """
+                SELECT e.* FROM engrams e
+                JOIN notes n ON n.id = e.note_id
+                WHERE e.id = ? AND n.user_id = ? AND e.is_active = 1
+                """,
+                (engram_id, user_id),
+            ).fetchone()
+            return self._row_to_engram(conn, row) if row else None
+        finally:
+            conn.close()
+
+    def deactivate_engram(self, engram_id: str, user_id: str) -> bool:
+        """Retire a bad engram without deleting its attempt history."""
+        conn = self._get_conn()
+        try:
+            cur = conn.execute(
+                """
+                UPDATE engrams SET is_active = 0,
+                       updated_at = datetime('now')
+                WHERE id = ? AND EXISTS (
+                    SELECT 1 FROM notes n
+                    WHERE n.id = engrams.note_id AND n.user_id = ?
+                )
+                """,
+                (engram_id, user_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
         finally:
             conn.close()
 

@@ -27,6 +27,8 @@
 | Learning profiles | DONE | [[features/learning-profiles]] |
 | Offline sync (gap 1) | IN PROGRESS (P2) | [[features/offline-sync]] |
 | Suggested reading (gap 3) | IN PROGRESS (P2) | [[features/suggested-reading]] |
+| Engram performance API | PLANNED (P2) | [[features/engram-performance-api]] |
+| Engram review & void-and-regenerate (MCQ) | PLANNED (P2) | [[features/engram-review-reconstruction]] |
 
 ## Candidates
 | Feature | Source | Why it fits | Phase |

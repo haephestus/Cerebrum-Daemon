@@ -1,5 +1,5 @@
 """
-cerebrum_core.engrams.storage.note_engram_repository.generation_queue
+database.note_engram_repository.generation_queue
 =========================================================================
 CRUD on engram_generation_queue: the pipeline that decides "generate an
 mcq for note X at level Y" queues a row here, and a worker (separate

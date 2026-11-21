@@ -1,0 +1,1 @@
+"""Knowledgebase persistence adapters."""
