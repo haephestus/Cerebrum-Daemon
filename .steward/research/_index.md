@@ -7,5 +7,6 @@
 | [[architecture]] — Architecture — Cerebrum-Daemon | — | — |
 | [[competitors]] — Competitors — Cerebrum-Daemon | — | — |
 | [[libraries]] — Libraries — dependency decisions | — | — |
+| [[packaging-and-startup]] — Packaging & startup (local cross-platform) | — | — |
 | [[problem-space]] — Problem space — Cerebrum | — | — |
 | [[threat-model]] — Threat model — initial pass | — | — |

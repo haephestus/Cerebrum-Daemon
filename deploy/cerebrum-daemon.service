@@ -1,0 +1,42 @@
+# HOW THIS RUNS (no shell involved):
+# systemd Type=simple execs the venv python directly — no shell, no direnv.
+# The venv lives at src/.venv (created from the pycerebrum devshell's python).
+# The interpreter is a nix-store python:
+#   src/.venv/bin/python3 -> /nix/store/<hash>-python3-3.13.x/bin/python3.13
+# App deps are pip-installed INTO the venv; the store is only the python binary+stdlib.
+#
+# Import layout: code does `from database...` / `from features...` (packages under src/),
+# so WorkingDirectory is src/. (Alternatively set PYTHONPATH=.../src and run from anywhere.)
+#
+# CAVEAT (same as steward): the venv's store-python symlink is not a GC root — it stays
+# alive as long as python3-3.13 is a build input of the #pycerebrum devshell profile.
+# `nix-collect-garbage` after removing it from the devshell would break this unit.
+#
+# NixOS note: numpy/faiss/onnxruntime are pip wheels that need libstdc++.so.6 at runtime.
+# A bare user unit does NOT inherit the devshell's LD_LIBRARY_PATH, so we point at the
+# stable nix-ld profile lib dir (survives rebuilds, unlike a /nix/store gcc-lib path).
+#
+# Network: binds CEREBRUM_HOST:CEREBRUM_PORT (defaults 0.0.0.0:8742). For a local-only
+# daemon, prefer CEREBRUM_HOST=127.0.0.1.
+#
+# Install (THIS file is the live unit — symlinked, never copied):
+#   mkdir -p ~/.config/systemd/user
+#   ln -sf $PWD/deploy/cerebrum-daemon.service ~/.config/systemd/user/cerebrum-daemon.service
+#   systemctl --user daemon-reload && systemctl --user enable --now cerebrum-daemon
+# Edits apply on `systemctl --user daemon-reload` (symlink syncs content instantly).
+[Unit]
+Description=Cerebrum-Daemon (local learning/RAG API, :8742)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/nixfiles/projects/Cerebrum-Daemon/src
+Environment=LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib
+Environment=CEREBRUM_HOST=127.0.0.1
+Environment=CEREBRUM_PORT=8742
+ExecStart=/mnt/nixfiles/projects/Cerebrum-Daemon/src/.venv/bin/python cerebrum_inator.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

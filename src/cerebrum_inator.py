@@ -1,6 +1,7 @@
 import asyncio  # Swapped to native asyncio for foolproof Pyright typing
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -14,8 +15,7 @@ from features.analysis.api import routes as routes_analysis
 from features.bubbles.api import routes as routes_bubble
 from features.chat.api import routes as routes_chat
 from features.engrams.api import routes as routes_engrams
-from features.engrams.grading.worker import SQLiteWorkerLoop, run_worker
-from features.engrams.service.generation import run_generation_queue_worker
+from features.worker import start_workers
 from features.filesystem.paths import CerebrumPaths
 from features.knowledgebase.api import routes as routes_knowledgebase
 from features.knowledgebase.repository.file_chunk_registry import FileChunkRegisterInator
@@ -35,6 +35,9 @@ from features.user.service.config import ConfigManager
 
 config_manager = ConfigManager()
 logging.getLogger("watchfiles.main").setLevel(logging.WARNING)
+
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = 8742
 
 
 def _sync_manifest_worker():
@@ -64,6 +67,13 @@ def _sync_manifest_worker():
             print(f" Failed to auto-generate models manifest on daemon boot: {e}")
     else:
         print(" Master models manifest confirmed on disk. Skipping scrape.")
+
+
+async def _await_cancelled(task: asyncio.Task) -> None:
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
 
 
 # TODO: async file processing: schedule md_conversion and md_chunking
@@ -102,29 +112,21 @@ async def lifespan(app: FastAPI):
     app.include_router(routes_suggested_reading.router_suggested_reading)
     app.include_router(routes_sync.router_sync)
 
-    # In-process background workers only run in local mode. On serverless
-    # (cloud) the process may be frozen/killed between requests, so these loops
-    # would silently stall — there they belong in a separate always-on worker
-    # service. Gating them here also keeps cold-boot within Leapcell's ~10s
-    # budget, since we don't spin up drain loops on the request path.
+    # In-process background workers (file processing queue, engram generation,
+    # grading drain). These run in all modes so the daemon is self-contained by
+    # default. For deployments that split web and worker processes, run the
+    # worker separately via `python -m features.worker` and set
+    # CEREBRUM_EMBEDDED_WORKERS=0 on the web process to avoid double-processing.
     queue_task = grading_task = None
-    file_processing_queue.start()
-    queue_task = asyncio.create_task(
-        run_generation_queue_worker(app.state.note_registry)
-    )
-    # Grading worker: drains grading_jobs (long_question + short_question).
-    # vector_store/embedder are None — note-grading context comes from the
-    # concrete cached->KB retriever (grading.context_retrieval), and the
-    # answer-embedding/regression path is gated off until a concrete answer
-    # vector store is supplied. use_cloud=None defers to should_use_cloud().
-    grading_task = asyncio.create_task(
-        run_worker(
-            app.state.note_registry,
-            vector_store=None,  # type: ignore[arg-type]
-            embedder=None,  # type: ignore[arg-type]
-            loop=SQLiteWorkerLoop(app.state.note_registry),
+    if os.getenv("CEREBRUM_EMBEDDED_WORKERS", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        queue_task, grading_task = start_workers(
+            app.state.note_registry, start_file_queue=True
         )
-    )
     yield
 
     manifest_task.cancel()
@@ -132,6 +134,7 @@ async def lifespan(app: FastAPI):
         queue_task.cancel()
     if grading_task:
         grading_task.cancel()
+        await _await_cancelled(grading_task)
 
 
 def create_api_server():
@@ -229,5 +232,7 @@ app = create_api_server()
 if __name__ == "__main__":
     # Important so uvicorn doesn't run on import
     key = get_or_create_daemon_key()
+    host = os.getenv("CEREBRUM_HOST", DEFAULT_HOST)
+    port = int(os.getenv("CEREBRUM_PORT", str(DEFAULT_PORT)))
     print(f"\n{'='*60}\nDaemon key (enter this in the app once): {key}\n{'='*60}\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=host, port=port)
