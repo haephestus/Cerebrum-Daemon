@@ -67,6 +67,13 @@ class SelectionPolicy:
 
 
 CHAT_POLICY = SelectionPolicy()
+# Chain mode keeps broader source-level continuity: more chunks per file and
+# per section, plus more neighbors, while still dropping index/bibliography.
+CHAIN_POLICY = SelectionPolicy(
+    max_per_section=4,
+    max_per_file=8,
+    neighbor_budget=4,
+)
 ANALYSIS_POLICY = SelectionPolicy(max_per_section=3, neighbor_budget=1)
 
 
@@ -300,6 +307,72 @@ class ContextSelectorInator:
 
         self._log_selection(selected)
         return [candidate.doc for candidate in selected]
+
+    def select_chain(
+        self,
+        routes: Sequence[Sequence[Document]],
+        *,
+        query_text: str,
+        top_k: int,
+        policy: SelectionPolicy = CHAIN_POLICY,
+        resolve_neighbor: Callable[[str, int], Document | None] | None = None,
+    ) -> list[Document]:
+        """Select then order chunks as a readable evidence chain.
+
+        Relevance decides which files enter the chain and in what order. Inside
+        each file, registry coordinates decide the order, so consecutive chunks
+        stay together instead of being scattered by score.
+        """
+        selected = self.select(
+            routes,
+            query_text=query_text,
+            top_k=top_k,
+            policy=policy,
+            resolve_neighbor=resolve_neighbor,
+        )
+        if not selected:
+            return []
+
+        route_order: dict[tuple[str, int], int] = {}
+        for rank, doc in enumerate(_flatten_round_robin(routes)):
+            ref = _doc_ref(doc)
+            if ref is not None:
+                route_order.setdefault(ref, rank)
+
+        by_file: dict[str, list[_Candidate]] = {}
+        unresolved: list[_Candidate] = []
+        for candidate in self._hydrate(selected):
+            if candidate.ref is None:
+                unresolved.append(candidate)
+                continue
+            by_file.setdefault(candidate.ref[0], []).append(candidate)
+
+        def file_rank(candidates: list[_Candidate]) -> int:
+            return min(
+                route_order.get(candidate.ref, 1_000_000)
+                for candidate in candidates
+                if candidate.ref is not None
+            )
+
+        def source_order(candidate: _Candidate) -> tuple:
+            row = candidate.row or {}
+            page = row.get("pdf_page_start")
+            byte_start = row.get("byte_start")
+            return (
+                page is None,
+                page or 0,
+                byte_start is None,
+                byte_start or 0,
+                candidate.ref[1] if candidate.ref else 0,
+            )
+
+        ordered: list[_Candidate] = []
+        for fingerprint in sorted(by_file, key=lambda fp: file_rank(by_file[fp])):
+            ordered.extend(sorted(by_file[fingerprint], key=source_order))
+        ordered.extend(unresolved)
+
+        logger.info("[SELECT] chain ordered %d doc(s) across %d file(s)", len(ordered), len(by_file))
+        return [candidate.doc for candidate in ordered]
 
     def _hydrate(self, docs: Sequence[Document]) -> list[_Candidate]:
         refs = [ref for ref in (_doc_ref(doc) for doc in docs) if ref]

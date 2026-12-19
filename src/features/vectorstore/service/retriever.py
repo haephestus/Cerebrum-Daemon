@@ -6,6 +6,7 @@ from pathlib import Path
 from langchain_core.documents import Document
 from langchain_ollama import OllamaEmbeddings
 
+from features.heading_filter import is_heading_only
 from features.user.service.config import ConfigManager, should_use_cloud
 from features.knowledgebase.service.file_index import knowledgebase_index_inator
 from features.ollama_compat.invoker_inator import ollama_cloud_call, ollama_local_call
@@ -56,6 +57,7 @@ def build_grounded_context(
 
     refs: list[dict] = []
     parts: list[str] = []
+    skipped_headings = 0
 
     for doc in dedup[:top_k]:
         md = doc.metadata or {}
@@ -64,6 +66,9 @@ def build_grounded_context(
         if content.lstrip().startswith("<!--") and "-->" in content:
             content = content[content.index("-->") + 3 :].strip()
         if not content:
+            continue
+        if is_heading_only(content):
+            skipped_headings += 1
             continue
 
         ref_no = len(parts) + 1  # stays contiguous even if a doc is skipped
@@ -106,6 +111,8 @@ def build_grounded_context(
             # The passage itself. Consumers that persist refs (note analysis →
             # suggested readings) can show *why* a document was surfaced
             # without re-scanning every vector store to re-fetch the chunk.
+            # This is a preview, not the readable chunk; full text is resolved
+            # from the chunked markdown via (file_fingerprint, chunk_index).
             "snippet": content[:280],
             **join_key,
             **location,
@@ -128,6 +135,11 @@ def build_grounded_context(
         header += "]"
         parts.append(f"{header}\n{content}")
 
+    if skipped_headings:
+        logger.info(
+            "[CONTEXT] skipped %d heading-only chunk(s) with no readable text",
+            skipped_headings,
+        )
     return "\n\n---\n\n".join(parts), refs
 
 

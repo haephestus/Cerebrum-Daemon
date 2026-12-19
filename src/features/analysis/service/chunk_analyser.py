@@ -21,6 +21,9 @@ from features.filesystem.paths import CerebrumPaths
 from features.knowledgebase.service.file_index import knowledgebase_index_inator
 from features.ollama_compat.invoker_inator import ollama_local_call
 from features.knowledgebase.repository.file_registry import FileRegisterInator
+from features.knowledgebase.repository.file_chunk_registry import (
+    FileChunkRegisterInator,
+)
 from features.notes.repository.note_chunk_registry import NoteChunkRegisterInator
 from database.note_engram_repository import NoteEngramRepository
 from features.vectorstore.models.query import TranslatedQuery
@@ -50,6 +53,52 @@ class ChunkResult:
     analysis: dict = field(default_factory=dict)  # validated against ANALYSIS_SCHEMA
     chunk_metadata: dict = field(default_factory=dict)
     error: str | None = None
+
+
+def hydrate_context_refs(
+    refs: list[dict], chunk_registry: FileChunkRegisterInator
+) -> list[dict]:
+    """Add the registry's structural location to each provenance ref.
+
+    `build_grounded_context` only sees FAISS metadata: the durable
+    `(file_fingerprint, chunk_index)` join key and page/byte coordinates, but
+    not the TOC breadcrumb. Without this the client can say "page 42" but not
+    "chapter 3 / Cellular respiration". Shared with the analysis fetch route so
+    refs persisted before this existed are hydrated on read too.
+    """
+    pairs = [
+        (ref["file_fingerprint"], ref["chunk_index"])
+        for ref in refs
+        if ref.get("file_fingerprint") and ref.get("chunk_index") is not None
+    ]
+    if not pairs:
+        return refs
+    try:
+        rows = chunk_registry.get_chunks(pairs)
+    except Exception as exc:  # pragma: no cover - defensive
+        logging.warning("[CONTEXT] ref hydration skipped: %s", exc)
+        return refs
+    for ref in refs:
+        row = rows.get((ref.get("file_fingerprint"), ref.get("chunk_index")))
+        if not row:
+            continue
+        for key in ("section_title", "chapter_title"):
+            if row.get(key):
+                ref[key] = row[key]
+        if row.get("section_path"):
+            value = row["section_path"]
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except (json.JSONDecodeError, TypeError):
+                    value = []
+            if isinstance(value, list):
+                ref["section_path"] = [
+                    entry.get("title")
+                    for entry in value
+                    if isinstance(entry, dict) and entry.get("title")
+                ]
+    return refs
 
 
 class ChunkAnalyserInator:
@@ -87,6 +136,10 @@ class ChunkAnalyserInator:
         # reaches the prompt (and therefore before its refs can be surfaced
         # as suggested readings). A missing owner means public-only.
         self._files = FileRegisterInator()
+        # Structural metadata (section path/title, chapter) lives in the chunk
+        # registry, not in FAISS. Hydrate refs from it before they are persisted
+        # so a cited passage says *where* in the document it came from.
+        self._file_chunks = FileChunkRegisterInator()
         try:
             repo = NoteEngramRepository()
             note_row = repo.get_note(note_id) or {}
@@ -931,7 +984,10 @@ class ChunkAnalyserInator:
         # Shared with the chat path so analysis and chat can't drift on how
         # retrieved chunks are formatted or which provenance keys they carry.
         context, refs = build_grounded_context(self.retrieved_docs, top_k)
-        self.context_refs = refs  # authoritative location data, side-channel
+        # Authoritative location data, side-channel. The LLM never emits refs;
+        # hydration happens here so both the chunk cache and page analysis.json
+        # get the same structural metadata.
+        self.context_refs = hydrate_context_refs(refs, self._file_chunks)
         return context
 
     def _load_chunk_cache(self, chunk_index: int) -> dict | None:

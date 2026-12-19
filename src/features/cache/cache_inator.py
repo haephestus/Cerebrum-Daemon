@@ -142,7 +142,13 @@ class AnalysisCacheInator:
         self.cache_note_dir.mkdir(parents=True, exist_ok=True)
 
     def get_cached_analysis(self, content_version: float) -> list[dict] | None:
-        chunk_files = sorted(self.cache_note_dir.glob("chunk_*.json"))
+        # Numeric, not lexicographic: `chunk_10.json` must follow `chunk_9.json`.
+        # Callers index this list by integer chunk_index, so sorting by name
+        # would attach an analysis (and its refs) to the wrong note chunk.
+        chunk_files = sorted(
+            self.cache_note_dir.glob("chunk_*.json"),
+            key=lambda p: int(p.stem.removeprefix("chunk_")),
+        )
         if not chunk_files:
             return None
         results = []

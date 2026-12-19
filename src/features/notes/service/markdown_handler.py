@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Optional, cast
 
@@ -16,6 +17,12 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
+from features.heading_filter import is_heading_only
+from features.notes.service.ocr_page_service import (
+    detect_ocr_pages,
+    ocr_pages,
+    source_sha256,
+)
 from features.prompts.rose import RosePrompts
 from cerebrum_core.constants import DEFAULT_CHAT_MODEL
 from features.user.service.config import ConfigManager
@@ -66,12 +73,15 @@ class MarkdownConverter:
         )
         markdown_dir.mkdir(parents=True, exist_ok=True)
 
-        # If the source is a scanned/text-layerless PDF, OCR it in place first
-        # so everything downstream (to_markdown, TOC, page offsets) reads a
-        # real text layer. Replaces the source PDF so re-chunks reuse it.
-        self._maybe_ocr_in_place()
+        # Mixed text/image books need per-page OCR, not whole-document OCR.
+        # Text is overlaid in memory so the source PDF stays byte-identical to
+        # its registry fingerprint and page offsets describe what we actually
+        # embed.
+        ocr_sidecar = markdown_dir / f"{filename}.ocrpages.json"
+        _, ocr_text = self._ocr_overlay(self.filepath, ocr_sidecar)
+        if ocr_text:
+            logger.info(f"Applied OCR overlay to {len(ocr_text)} page(s)")
 
-        # --- CHANGED: page_chunks=True instead of flat string ---
         pages = cast(
             list[dict],
             pymupdf4llm.to_markdown(
@@ -83,9 +93,9 @@ class MarkdownConverter:
         page_offsets = []  # [(byte_start, byte_end, pdf_page_num), ...]
         cursor = 0
         for page in pages:
-            text = page["text"]
-            text_bytes = len(text.encode("utf-8"))
             page_num = page["metadata"]["page"]  # confirmed 1-indexed from test run
+            text = ocr_text.get(page_num) or page["text"]
+            text_bytes = len(text.encode("utf-8"))
             page_offsets.append((cursor, cursor + text_bytes, page_num))
             body_parts.append(text)
             cursor += text_bytes
@@ -103,7 +113,7 @@ class MarkdownConverter:
         offsets_path.write_text(json.dumps(page_offsets), encoding="utf-8")
 
         # --- ADDED: sidecar TOC / structural outline ---#
-        toc = self._extract_toc(self.filepath)
+        toc = self._extract_toc(self.filepath, markdown_text=md_body)
         toc_path = markdown_dir / f"{filename}.toc.json"
         toc_path.write_text(json.dumps(toc), encoding="utf-8")
 
@@ -275,126 +285,287 @@ class MarkdownConverter:
             logger.warning(f"Failed to extract PDF metadata: {e}")
             return {}
 
-    def _is_scanned(
-        self, filepath: Path, sample: int = 8, min_chars_per_page: int = 40
-    ) -> bool:
-        """
-        Heuristic scanned-PDF detector: sample up to `sample` pages evenly and
-        treat the document as scanned when the average extractable text per
-        page falls below `min_chars_per_page`. Born-digital PDFs have a text
-        layer and comfortably clear the bar; image-only scans yield ~nothing.
-        """
+    def _ocr_overlay(self, filepath: Path, sidecar: Path):
+        """Detect image-heavy pages, cache their OCR text, return overlays."""
         import pymupdf
 
-        doc = pymupdf.open(filepath)
-        n = len(doc)
-        if n == 0:
-            doc.close()
-            return False
-
-        if n <= sample:
-            idxs = range(n)
-        else:
-            idxs = [round(i * (n - 1) / (sample - 1)) for i in range(sample)]
-
-        total = 0
-        counted = 0
-        for i in idxs:
-            total += len(doc[i].get_text("text").strip())
-            counted += 1
-        doc.close()
-
-        avg = total / counted if counted else 0
-        return avg < min_chars_per_page
-
-    def _maybe_ocr_in_place(self) -> None:
-        """
-        If the source PDF looks scanned, run ocrmypdf to add a text layer and
-        REPLACE the source file in place — the searchable PDF becomes
-        canonical, so future re-chunks read real text and don't re-OCR (the
-        scanned detector returns False on the OCR'd file). No-op for
-        born-digital PDFs, and a logged no-op (never a crash) when
-        ocrmypdf / Tesseract / Ghostscript aren't available.
-        """
+        digest = source_sha256(filepath)
         try:
-            if not self._is_scanned(self.filepath):
-                return
-        except Exception as e:
-            logger.warning(f"Scanned-PDF detection failed ({e}); skipping OCR")
-            return
+            with pymupdf.open(filepath) as doc:
+                infos = detect_ocr_pages(doc)
+        except Exception as exc:
+            logger.warning(f"Per-page OCR detection failed ({exc}); skipping OCR")
+            return [], {}
+
+        if not infos:
+            sidecar.unlink(missing_ok=True)
+            return [], {}
+
+        wanted = {info.page_number for info in infos}
+        logger.info(
+            f"Detected {len(wanted)} low-text/image page(s) in {filepath.name}"
+        )
 
         try:
-            import ocrmypdf
-        except ImportError:
-            logger.warning(
-                "ocrmypdf not installed — scanned PDF left as-is (text will be sparse)"
-            )
-            return
+            cached = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cached = {}
 
-        logger.info(f"Scanned PDF detected — running OCR: {self.filepath.name}")
-        tmp_out = self.filepath.with_suffix(".ocr.tmp.pdf")
-        try:
-            ocrmypdf.ocr(
-                self.filepath,
-                tmp_out,
-                skip_text=True,  # leave any pages that already have a text layer
-                optimize=0,  # avoid optional optimiser deps (pngquant/jbig2enc)
-                progress_bar=False,
-                language="eng",
-                # Cap parallelism: ocrmypdf defaults to one worker per core (8
-                # here), each running Ghostscript rasterisation + Tesseract on a
-                # page — a multi-GB burst that shoved this box into HDD swap and
-                # froze it. 2 keeps OCR usable without the memory spike.
-                jobs=2,
-            )
-            os.replace(tmp_out, self.filepath)
-            logger.info(f"OCR applied; source PDF replaced: {self.filepath.name}")
-        except Exception as e:
-            logger.warning(f"ocrmypdf failed ({e}); keeping original PDF")
-            if tmp_out.exists():
-                try:
-                    tmp_out.unlink()
-                except OSError:
-                    pass
+        cached_pages = cached.get("pages", {}) if isinstance(cached, dict) else {}
+        cached_text = {}
+        for page, entry in cached_pages.items():
+            try:
+                page_number = int(page)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(entry, dict) and str(entry.get("text", "")).strip():
+                cached_text[page_number] = entry["text"]
+        if cached.get("source_sha256") == digest and set(cached_text) == wanted:
+            return infos, cached_text
 
-    def _extract_toc(self, filepath: Path) -> list:
+        overlays = ocr_pages(filepath, sorted(wanted))
+        successful = {page: text for page, text in overlays.items() if text.strip()}
+        stats = {info.page_number: info for info in infos}
+        payload_pages = {}
+        for page, text in successful.items():
+            info = stats[page]
+            payload_pages[str(page)] = {
+                "char_count": info.char_count,
+                "image_ratio": info.image_ratio,
+                "text": text,
+            }
+        sidecar.write_text(
+            json.dumps({"source_sha256": digest, "pages": payload_pages}),
+            encoding="utf-8",
+        )
+        return infos, successful
+
+    def _extract_toc(self, filepath: Path, markdown_text: str | None = None) -> list:
         """
         Extract the PDF's embedded outline (bookmarks) as a flat list of
         [level, title, page] with 1-indexed pages — the same page space the
         .pageoffsets sidecar uses, so chunk pages map straight onto it.
 
-        Entries with no resolved page destination (page <= 0) are dropped.
-        When the PDF ships no embedded outline (common for scanned or
-        exported PDFs), synthesizes entries from large-font headings so
-        the reader still gets navigable Contents. The synthesized list
-        carries the same [level, title, page] shape and is marked by
-        generation in logs only; the fingerprint is untouched because the
-        source PDF bytes are never rewritten here.
+        When the PDF ships no embedded outline, prefer the book's own
+        printed "Brief Contents" from the freshly extracted markdown. The
+        typographic fallback stays as a last resort: it cannot join wrapped
+        headings and promotes cover/front-matter lines, so it must never
+        shadow a structured TOC when one is available.
         """
         import pymupdf
 
         try:
             doc = pymupdf.open(filepath)
+        except Exception as e:
+            logger.warning(f"Failed to open PDF for TOC: {e}")
+            return []
+
+        try:
             raw = doc.get_toc(simple=True)  # [[level, title, page], ...]
-            toc = [
+            embedded = [
                 [level, title, page]
                 for (level, title, page) in raw
                 if page and page > 0
             ]
-            if toc:
-                logger.info(f"Extracted TOC: {len(toc)} entries (embedded)")
-                doc.close()
-                return toc
-            # No embedded outline — synthesize from typographic headings.
-            # Runs after _maybe_ocr_in_place, so scanned pages have a text
-            # layer to read. Best-effort: empty on failure.
+            if embedded:
+                logger.info(f"Extracted TOC: {len(embedded)} entries (embedded)")
+                return embedded
+
+            # Reads the source PDF directly; OCR overlays are not written back
+            # to it. Best-effort: empty on failure. Also used purely as a
+            # printed-page -> PDF-page resolver when Brief Contents is
+            # present, since that listing carries book page numbers only.
             synthesized = self._synthesize_toc(doc)
-            doc.close()
+            structured = (
+                self._toc_from_printed_contents(markdown_text, synthesized)
+                if markdown_text
+                else []
+            )
+            if structured:
+                logger.info(
+                    f"Extracted TOC: {len(structured)} entries (printed contents)"
+                )
+                return structured
             logger.info(f"Extracted TOC: {len(synthesized)} entries (synthesized)")
             return synthesized
         except Exception as e:
             logger.warning(f"Failed to extract TOC: {e}")
             return []
+        finally:
+            doc.close()
+
+    _BRIEF_PART_RE = re.compile(r"^\s*([IVXLC]+)\.?\s+([A-Z][^\n]{4,})\s*$")
+    _BRIEF_CHAPTER_RE = re.compile(
+        r"^\s*Chapter\s+(\d+)\s*[^\w\n]*\s*(.+?)\s+\*{0,2}(\d{1,4})\*{0,2}\s*$",
+        re.I,
+    )
+
+    @staticmethod
+    def _clean_toc_title(text: str) -> str:
+        """Strip markdown emphasis and ornaments without changing case."""
+        text = re.sub(r"\*+|_+|`+", "", text)
+        text = re.sub(r"[\uf06e\u25cf\u2022\u00b7\u2013\u2014]+", " ", text)
+        return re.sub(r"\s+", " ", text).strip()
+
+    @classmethod
+    def _normalize_toc_title(cls, text: str) -> str:
+        return cls._clean_toc_title(text).strip(" .:,-").lower()
+
+    @classmethod
+    def _parse_brief_contents(cls, markdown_text: str):
+        """Return (parts, chapters) from the book's own Brief Contents."""
+        lines = markdown_text.splitlines()
+        start = next(
+            (
+                i
+                for i, line in enumerate(lines)
+                if line.strip().lower() == "brief contents"
+            ),
+            None,
+        )
+        if start is None:
+            return [], []
+        end = next(
+            (
+                i
+                for i in range(start + 1, len(lines))
+                if lines[i].strip().lower() == "contents"
+            ),
+            len(lines),
+        )
+        # The listing is short; cap so a book without a second "Contents"
+        # marker cannot pull body text into the outline.
+        region = lines[start + 1 : min(end, start + 200)]
+
+        parts: list[str] = []
+        chapters: list[dict] = []
+        current_part: str | None = None
+        i = 0
+        while i < len(region):
+            raw = region[i].strip()
+            if not raw:
+                i += 1
+                continue
+
+            match = cls._BRIEF_CHAPTER_RE.match(raw)
+            if not match and re.match(r"^\s*Chapter\s+\d+", raw, re.I):
+                # Wrapped chapter title: join continuation lines until the
+                # trailing printed page number appears.
+                joined = raw
+                j = i + 1
+                while j < len(region) and j <= i + 3:
+                    nxt = region[j].strip()
+                    if not nxt:
+                        j += 1
+                        continue
+                    if re.match(
+                        r"^\s*(Chapter\s+\d+|[IVXLC]+\.?\s+[A-Z])", nxt, re.I
+                    ):
+                        break
+                    joined += " " + nxt
+                    j += 1
+                match = cls._BRIEF_CHAPTER_RE.match(joined)
+                if match:
+                    i = j - 1
+
+            if match:
+                chapters.append(
+                    {
+                        "number": int(match.group(1)),
+                        "title": cls._clean_toc_title(match.group(2)),
+                        "printed_page": int(match.group(3)),
+                        "part": current_part,
+                    }
+                )
+            else:
+                part_match = cls._BRIEF_PART_RE.match(raw)
+                if part_match:
+                    current_part = cls._clean_toc_title(
+                        f"{part_match.group(1)} {part_match.group(2)}"
+                    )
+                    parts.append(current_part)
+            i += 1
+        return parts, chapters
+
+    @classmethod
+    def _toc_from_printed_contents(
+        cls, markdown_text: str | None, synthesized: list[list]
+    ) -> list:
+        """Normalize Brief Contents into [level, title, pdf_page] entries."""
+        if not markdown_text:
+            return []
+        parts, chapters = cls._parse_brief_contents(markdown_text)
+        if not chapters:
+            return []
+
+        offsets: list[int] = []
+        for chapter in chapters:
+            norm = cls._normalize_toc_title(chapter["title"])
+            for _, syn_title, syn_page in synthesized:
+                candidate = cls._normalize_toc_title(syn_title)
+                if len(candidate) >= 4 and (candidate in norm or norm in candidate):
+                    offset = syn_page - chapter["printed_page"]
+                    if offset >= 0:
+                        offsets.append(offset)
+                        break
+        offset = Counter(offsets).most_common(1)[0][0] if offsets else None
+        if offset is None:
+            # Printed page numbers are not reader page numbers. Without a
+            # resolvable offset the clean titles would navigate to the wrong
+            # PDF pages, so let the caller keep the typographic TOC instead.
+            logger.warning("Could not map Brief Contents pages to PDF pages")
+            return []
+
+        def pdf_page(printed: int) -> int:
+            return printed + offset if offset is not None else printed
+
+        # Keep the book's own contents pages reachable from the reader drawer.
+        # The structured entries below are navigation shortcuts; these are the
+        # actual printed pages the user can read through for section detail.
+        toc: list[list] = []
+        for wanted, label in (
+            ("brief contents", "Brief Contents"),
+            ("contents", "Contents"),
+        ):
+            page = next(
+                (
+                    syn_page
+                    for _, syn_title, syn_page in synthesized
+                    if cls._normalize_toc_title(syn_title) == wanted
+                ),
+                None,
+            )
+            if page:
+                toc.append([1, label, page])
+
+        for part in parts:
+            # The typographic fallback sees part names twice: once on the
+            # printed Brief Contents pages and once at the real part opener.
+            # Only the chapter anchor is reliable, so anchor the part to the
+            # page before its first chapter instead of trusting a synthesized
+            # entry that may come from the printed listing itself.
+            first = next((c for c in chapters if c["part"] == part), None)
+            part_page = pdf_page(first["printed_page"]) - 1 if first else 1
+            toc.append([1, part, max(1, part_page)])
+
+            for chapter in chapters:
+                if chapter["part"] != part:
+                    continue
+                title = f"Chapter {chapter['number']}: {chapter['title']}"
+                toc.append([2, title, max(1, pdf_page(chapter["printed_page"]))])
+
+        for chapter in chapters:
+            if chapter["part"] is None:
+                title = f"Chapter {chapter['number']}: {chapter['title']}"
+                toc.append([1, title, max(1, pdf_page(chapter["printed_page"]))])
+
+        back_matter = {"glossary", "author index", "subject index"}
+        for _, syn_title, syn_page in synthesized:
+            if cls._normalize_toc_title(syn_title) in back_matter:
+                toc.append([1, cls._clean_toc_title(syn_title), syn_page])
+
+        toc.sort(key=lambda entry: entry[2])
+        return toc
 
     def _synthesize_toc(self, doc) -> list:
         """
@@ -658,6 +829,13 @@ class MarkdownChunker:
             clean_content = start_tag_pattern.sub("", raw_content)
             clean_content = end_tag_pattern.sub("", clean_content).strip("\n")
             chunk.page_content = clean_content
+
+            # Keep chunk_index gaps rather than renumbering: a heading-only
+            # split (common on image pages) has no readable text to embed, and
+            # shifting later indices would silently reinterpret old refs.
+            if is_heading_only(clean_content):
+                logger.info(f"Skipping heading-only chunk {chunk_idx}")
+                continue
 
             chunk_fingerprint = self._chunk_fingerprint(clean_content)
             content_bytes = clean_content.encode("utf-8")

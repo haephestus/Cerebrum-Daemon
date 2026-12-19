@@ -8,11 +8,13 @@ Two routes, one pipeline:
                                plus normal KB retrieval.
 
 Chat is persisted per bubble (`study_bubbles/<bubble_id>/chat/history.db`)
-and partitioned by note id. `history_limit` controls how many prior turns are
-fed back to the model; `0` means stateless. When a thread grows past the
-compaction thresholds, older turns are summarized into a `chat_compactions`
-row and the next answer uses `summary + recent turns` — originals stay in
-history for the UI.
+and partitioned by note id. Inside a note, threads are addressable chat
+sessions; `default` is the legacy thread used by the original note/bubble
+routes. `history_limit` controls how many prior turns are fed back to the
+model; `0` means stateless. When a thread grows past the compaction
+thresholds, older turns are summarized into a `chat_compactions` row and the
+next answer uses `summary + recent turns` — originals stay in history for the
+UI.
 
 The answer is always produced from retrieved context. If retrieval yields
 nothing, the endpoint returns the fixed "not enough information" line instead
@@ -21,6 +23,7 @@ of asking the model to answer from general knowledge.
 
 import asyncio
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from langchain_core.documents import Document
@@ -33,12 +36,19 @@ from features.user.service.context import get_current_user_id
 from features.user.service.config import ConfigManager
 from features.filesystem.paths import CerebrumPaths
 from features.ollama_compat.invoker_inator import ollama_chat_text
-from features.chat.repository.history import ChatHistoryRepository
+from features.chat.repository.history import (
+    DEFAULT_THREAD_ID,
+    ChatHistoryRepository,
+)
 from features.knowledgebase.repository.file_registry import FileRegisterInator
 from database.note_engram_repository import NoteEngramRepository
 from features.user.models.config import UserConfig
 from features.notes.service.note_util import read_note_context_refs, read_note_markdown
-from features.vectorstore.service.context_selector import CHAT_POLICY, ContextSelectorInator
+from features.vectorstore.service.context_selector import (
+    CHAIN_POLICY,
+    CHAT_POLICY,
+    ContextSelectorInator,
+)
 from features.vectorstore.service.retriever import RetrieverInator, build_grounded_context
 
 chat_router = APIRouter(prefix="/chat", tags=["Chat"])
@@ -60,14 +70,21 @@ COMPACT_KEEP_RECENT = 10
 # it is pasted into the prompt so a long note cannot crowd out the KB context.
 NOTE_CONTEXT_MAX_CHARS = 12_000
 
+ANSWER_MODE = "answer"
+CHAIN_MODE = "chain"
+ANSWER_TOP_K = 5
+CHAIN_TOP_K = 16
+
 
 class ChatRequest(BaseModel):
     text: str
     history_limit: int = DEFAULT_HISTORY_LIMIT
+    mode: Literal["answer", "chain"] = ANSWER_MODE
 
 
 class CompactionEvent(BaseModel):
     id: str
+    thread_id: str = DEFAULT_THREAD_ID
     from_seq: int
     to_seq: int
     message_count: int
@@ -86,12 +103,33 @@ class ChatResponse(BaseModel):
     sources: list[dict] = Field(default_factory=list)
     user_message_id: str | None = None
     message_id: str | None = None
+    thread_id: str | None = None
     compaction: CompactionEvent | None = None
+    chain: list[dict] | None = None
+
+
+class ChatThreadCreate(BaseModel):
+    title: str | None = None
+
+
+class ChatThreadRename(BaseModel):
+    title: str
+
+
+class ChatThreadOut(BaseModel):
+    id: str
+    bubble_id: str
+    note_id: str
+    title: str
+    message_count: int = 0
+    created_at: str
+    updated_at: str
 
 
 class ChatMessageOut(BaseModel):
     id: str
     note_id: str
+    thread_id: str = DEFAULT_THREAD_ID
     seq: int
     role: str
     kind: str
@@ -264,6 +302,7 @@ def _maybe_compact(
     repo: ChatHistoryRepository,
     note_id: str | None,
     config: UserConfig,
+    thread_id: str = DEFAULT_THREAD_ID,
 ) -> dict | None:
     """Summarize older turns once the thread crosses the threshold.
 
@@ -271,7 +310,7 @@ def _maybe_compact(
     the summary means the model always sees the immediate exchange verbatim.
     Failure is non-fatal: the next request retries.
     """
-    pending = repo.uncompacted_messages(note_id)
+    pending = repo.uncompacted_messages(note_id, thread_id)
     if not pending:
         return None
 
@@ -314,6 +353,7 @@ def _maybe_compact(
         note_id,
         to_compact,
         summary,
+        thread_id=thread_id,
         model=getattr(config.models, "chat_model", None),
     )
 
@@ -326,6 +366,8 @@ def _chat_answer(
     config: UserConfig,
     note: dict | None = None,
     history_limit: int = DEFAULT_HISTORY_LIMIT,
+    thread_id: str = DEFAULT_THREAD_ID,
+    mode: str = ANSWER_MODE,
 ) -> dict:
     """Synchronous chat pipeline.
 
@@ -335,14 +377,24 @@ def _chat_answer(
     repo = ChatHistoryRepository(bubble_id)
     note_id = note["id"] if note else None
     limit = _clamp_history_limit(history_limit)
-    prior_messages, compaction = repo.context_window(note_id, limit)
+    prior_messages, compaction = repo.context_window(note_id, limit, thread_id)
 
     archives_root = CerebrumPaths().kb_archives_path()
     embedding_model = config.models.embedding_model or DEFAULT_EMBED_MODEL
 
-    answer_prompt = RosePrompts.get_prompt("rose_answer")
+    is_chain = mode == CHAIN_MODE
+    if is_chain:
+        top_k = CHAIN_TOP_K
+        policy = CHAIN_POLICY
+        prompt_name = "rose_kb_chain"
+    else:
+        top_k = ANSWER_TOP_K
+        policy = CHAT_POLICY
+        prompt_name = "rose_answer"
+
+    answer_prompt = RosePrompts.get_prompt(prompt_name)
     if not answer_prompt:
-        raise RuntimeError("Rose answer prompt is missing")
+        raise RuntimeError(f"Rose {prompt_name} prompt is missing")
 
     processor = RetrieverInator(
         archives_root=str(archives_root),
@@ -358,18 +410,29 @@ def _chat_answer(
 
     selected_kb = []
     if routes:
-        selected_kb = ContextSelectorInator().select(
-            routes,
-            query_text=query_text,
-            top_k=5,
-            policy=CHAT_POLICY,
-            resolve_neighbor=processor.resolve_neighbor,
-        )
+        selector = ContextSelectorInator()
+        if is_chain:
+            selected_kb = selector.select_chain(
+                routes,
+                query_text=query_text,
+                top_k=top_k,
+                policy=policy,
+                resolve_neighbor=processor.resolve_neighbor,
+            )
+        else:
+            selected_kb = selector.select(
+                routes,
+                query_text=query_text,
+                top_k=top_k,
+                policy=policy,
+                resolve_neighbor=processor.resolve_neighbor,
+            )
 
     # Note-scoped chat puts the learner's own note (and the chunks its
     # analysis used) in front of the freshly retrieved KB context.
     note_docs = _note_sources(note, processor) if note else []
     selected = note_docs + selected_kb
+    chain_entries: list[dict] | None = None
 
     if not selected:
         answer = FALLBACK_ANSWER
@@ -401,22 +464,46 @@ def _chat_answer(
                 for ref in sources:
                     ref.setdefault("kind", "kb")
 
+        if is_chain and sources:
+            chain_entries = [
+                {
+                    key: ref[key]
+                    for key in (
+                        "ref",
+                        "source",
+                        "snippet",
+                        "file_fingerprint",
+                        "chunk_index",
+                        "pdf_page_start",
+                        "pdf_page_end",
+                        "byte_start",
+                        "byte_end",
+                        "kind",
+                    )
+                    if key in ref
+                }
+                for ref in sources
+            ]
+
     persisted = repo.append_messages(
         note_id,
         [
             {"role": "user", "content": query_text},
             {"role": "assistant", "content": answer, "sources": sources},
         ],
+        thread_id,
     )
     user_message, assistant_message = persisted[0], persisted[1]
-    compaction_event = _maybe_compact(repo, note_id, config)
+    compaction_event = _maybe_compact(repo, note_id, config, thread_id)
 
     return {
         "answer": answer,
         "sources": sources,
         "user_message_id": user_message["id"],
         "message_id": assistant_message["id"],
+        "thread_id": thread_id,
         "compaction": compaction_event,
+        "chain": chain_entries,
     }
 
 
@@ -442,16 +529,42 @@ def _history_payload(
     repo: ChatHistoryRepository,
     note_id: str | None,
     *,
+    thread_id: str = DEFAULT_THREAD_ID,
     limit: int,
     before_seq: int | None,
 ) -> dict:
     limit = max(1, min(int(limit), 500))
+    repo.ensure_thread(note_id, thread_id)
     messages = repo.list_messages(
-        note_id, limit=limit, before_seq=before_seq
+        note_id,
+        thread_id=thread_id,
+        limit=limit,
+        before_seq=before_seq,
     )
     return {
         "messages": messages,
-        "compactions": repo.list_compactions(note_id),
+        "compactions": repo.list_compactions(note_id, thread_id),
+    }
+
+
+def _resolve_note_thread(note: dict, thread_id: str) -> dict:
+    """Load a thread and verify it belongs to this note."""
+    repo = ChatHistoryRepository(note["bubble_id"])
+    thread = repo.get_thread(note["id"], thread_id)
+    if not thread or thread.get("note_id") != note["id"]:
+        raise HTTPException(status_code=404, detail="Chat thread not found")
+    return thread
+
+
+def _thread_out(thread: dict) -> dict:
+    return {
+        "id": thread["id"],
+        "bubble_id": thread["bubble_id"],
+        "note_id": thread["note_id"],
+        "title": thread["title"],
+        "message_count": int(thread.get("message_count") or 0),
+        "created_at": thread["created_at"],
+        "updated_at": thread["updated_at"],
     }
 
 
@@ -474,6 +587,7 @@ async def chat_in_note(
             config=config,
             note=note,
             history_limit=body.history_limit,
+            mode=body.mode,
         )
     except HTTPException:
         raise
@@ -510,6 +624,128 @@ async def clear_note_history(
     return {"deleted": deleted}
 
 
+@chat_router.post("/notes/{note_id}/threads", response_model=ChatThreadOut)
+async def create_note_chat_thread(
+    note_id: str,
+    body: ChatThreadCreate,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Create a named chat thread inside one note."""
+    note = _resolve_note(note_id, user_id)
+    thread = ChatHistoryRepository(note["bubble_id"]).create_thread(
+        note_id, body.title
+    )
+    return _thread_out(thread)
+
+
+@chat_router.get("/notes/{note_id}/threads", response_model=list[ChatThreadOut])
+async def list_note_chat_threads(
+    note_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    note = _resolve_note(note_id, user_id)
+    threads = ChatHistoryRepository(note["bubble_id"]).list_threads(note_id)
+    return [_thread_out(thread) for thread in threads]
+
+
+@chat_router.patch(
+    "/notes/{note_id}/threads/{thread_id}", response_model=ChatThreadOut
+)
+async def rename_note_chat_thread(
+    note_id: str,
+    thread_id: str,
+    body: ChatThreadRename,
+    user_id: str = Depends(get_current_user_id),
+):
+    note = _resolve_note(note_id, user_id)
+    repo = ChatHistoryRepository(note["bubble_id"])
+    _resolve_note_thread(note, thread_id)
+    try:
+        thread = repo.rename_thread(note_id, thread_id, body.title)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    if not thread:
+        raise HTTPException(status_code=404, detail="Chat thread not found")
+    thread.setdefault("message_count", repo.message_count(note_id, thread_id))
+    return _thread_out(thread)
+
+
+@chat_router.delete("/notes/{note_id}/threads/{thread_id}")
+async def delete_note_chat_thread(
+    note_id: str,
+    thread_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    note = _resolve_note(note_id, user_id)
+    repo = ChatHistoryRepository(note["bubble_id"])
+    _resolve_note_thread(note, thread_id)
+    try:
+        deleted = repo.delete_thread(note_id, thread_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Chat thread not found")
+    return {"deleted": deleted}
+
+
+@chat_router.post(
+    "/notes/{note_id}/threads/{thread_id}", response_model=ChatResponse
+)
+async def chat_in_note_thread(
+    note_id: str,
+    thread_id: str,
+    body: ChatRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Ask a question in one named note thread."""
+    note = _resolve_note(note_id, user_id)
+    _resolve_note_thread(note, thread_id)
+    config = ConfigManager().load_config()
+
+    try:
+        return await asyncio.to_thread(
+            _chat_answer,
+            bubble_id=note["bubble_id"],
+            query_text=body.text,
+            user_id=user_id,
+            config=config,
+            note=note,
+            history_limit=body.history_limit,
+            mode=body.mode,
+            thread_id=thread_id,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Threaded note chat failed for %s", thread_id)
+        raise HTTPException(
+            status_code=502, detail=f"Chat failed: {e}"
+        ) from e
+
+
+@chat_router.get(
+    "/notes/{note_id}/threads/{thread_id}/history",
+    response_model=ChatHistoryResponse,
+)
+async def get_note_thread_history(
+    note_id: str,
+    thread_id: str,
+    limit: int = Query(200),
+    before_seq: int | None = Query(None),
+    user_id: str = Depends(get_current_user_id),
+):
+    note = _resolve_note(note_id, user_id)
+    _resolve_note_thread(note, thread_id)
+    repo = ChatHistoryRepository(note["bubble_id"])
+    return _history_payload(
+        repo,
+        note_id,
+        thread_id=thread_id,
+        limit=limit,
+        before_seq=before_seq,
+    )
+
+
 @chat_router.post("/{bubble_id}", response_model=ChatResponse)
 async def chat_in_bubble(
     bubble_id: str,
@@ -533,6 +769,7 @@ async def chat_in_bubble(
             config=config,
             note=None,
             history_limit=body.history_limit,
+            mode=body.mode,
         )
     except HTTPException:
         raise

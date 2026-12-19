@@ -18,6 +18,28 @@ Instructions:
 
 Answer:
 """,
+        "rose_kb_chain": """
+You are an expert AI assistant producing a coherent knowledge-base passage from retrieved evidence.
+
+Question or task:
+{question}
+
+Knowledge Chunks in reading order:
+{context}
+
+Instructions:
+- Use ONLY the provided context.
+- Keep the reading order of the refs; do not reorder them.
+- Build one continuous explanation that flows from one ref to the next.
+- Use short transitions between refs, but never invent facts to make a transition smoother.
+- Quote sparingly; paraphrase in your own words.
+- Cite every claim with the ref number it came from, e.g. [REF 2].
+- If a ref is not useful for the task, skip it silently.
+- If the context is not sufficient, say: "I don't have enough information from the provided knowledge."
+- Do not add an outside introduction, conclusion, or commentary.
+
+Answer:
+""",
         # ========================================================
         "rose_hint": """
 You are Rose, a thoughtful and patient AI. Provide only hints, never direct answers.

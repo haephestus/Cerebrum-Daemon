@@ -27,6 +27,12 @@ from features.user.service.config import ConfigManager
 # one instance per model is reusable across threads/requests.
 _CLIENTS: dict[str, OllamaEmbeddings] = {}
 
+# Qwen3-embedding defaults to an 8K context in Ollama, which tries to reserve
+# >1GB on the GPU here and makes every embed() fail with cudaMalloc OOM. KB
+# chunks are a few thousand characters at most, so 2K is enough and keeps
+# retrieval usable on this machine.
+EMBED_NUM_CTX = 2048
+
 
 def resolve_embedding_model(model: str | None = None) -> str:
     """Return the embedding model to use: the explicit argument if given,
@@ -45,6 +51,6 @@ def get_embeddings(model: str | None = None) -> OllamaEmbeddings:
     resolved = resolve_embedding_model(model)
     client = _CLIENTS.get(resolved)
     if client is None:
-        client = OllamaEmbeddings(model=resolved)
+        client = OllamaEmbeddings(model=resolved, num_ctx=EMBED_NUM_CTX)
         _CLIENTS[resolved] = client
     return client

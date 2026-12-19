@@ -6,6 +6,7 @@ Knowledgebase routes, collapsed into one resource layout.
     /files/{fp}                         GET detail+status · DELETE full cleanup
     /files/{fp}/content                 GET source PDF
     /files/{fp}/process                 POST enqueue · /reset POST reset status
+    /files/{fp}/reprocess               POST force OCR-aware convert + re-embed
     /files/{fp}/events                  GET SSE progress
     /files/{fp}/access                  GET · POST · DELETE grants
     /files/{fp}/chunks                  GET list chunks for this file
@@ -88,11 +89,12 @@ def _chunked_path(row) -> Path:
         raise HTTPException(
             status_code=409, detail="File not yet converted — no chunked artifact"
         )
-    return (
-        CerebrumPaths()
-        .kb_artifacts_path(row["domain"], row["subject"], row["sanitized_name"])
-        .with_name(f"{row['sanitized_name']}.chunked.md")
-    )
+    # kb_artifacts_path already returns the per-file DIRECTORY. with_name()
+    # would replace that directory with a sibling file and make every
+    # chunk-text lookup 404 even though the artifact exists.
+    return CerebrumPaths().kb_artifacts_path(
+        row["domain"], row["subject"], row["sanitized_name"]
+    ) / f"{row['sanitized_name']}.chunked.md"
 
 
 def _file_status(registry: FileRegisterInator, fingerprint: str) -> dict:
@@ -472,6 +474,46 @@ async def reset_file(
     return {"message": f"Reset {status} status", "affected_rows": count}
 
 
+@router.post("/files/{file_fingerprint}/reprocess", status_code=202)
+async def reprocess_file(
+    file_fingerprint: str, request: Request, row=Depends(visible_file)
+):
+    """Force a fresh convert → chunk → embed for an already-processed file.
+
+    This is the backfill path for ingestion fixes (per-page OCR, heading-only
+    chunk filtering). It clears derived state before enqueueing; the source
+    PDF is never touched.
+    """
+    registry = request.app.state.file_registry
+    vector_count = KnowledgebaseManager().delete_by_fingerprint_all_collections(
+        file_fingerprint
+    )
+    chunk_count = request.app.state.file_chunk_registry.delete_by_fingerprint(
+        file_fingerprint
+    )
+
+    if row["domain"] and row["subject"] and row["sanitized_name"]:
+        artifacts = CerebrumPaths().kb_artifacts_path(
+            row["domain"], row["subject"], row["sanitized_name"]
+        )
+        (artifacts / f"{row['sanitized_name']}.ocrpages.json").unlink(missing_ok=True)
+
+    registry.reset_inator("embedded", file_fingerprint)
+    registry.reset_inator("converted", file_fingerprint)
+    queued_row = dict(row)
+    queued_row["converted"] = 0
+    queued_row["embedded"] = 0
+    await _enqueue(registry, queued_row)
+
+    return {
+        "file_fingerprint": file_fingerprint,
+        "status": "queued",
+        "vectors_deleted": vector_count,
+        "chunks_deleted": chunk_count,
+        "events": f"/knowledgebase/files/{file_fingerprint}/events",
+    }
+
+
 @router.get("/queue")
 async def get_queue_status():
     return file_processing_queue.status()
@@ -674,11 +716,12 @@ def get_figure_image(
 async def get_file_toc(file_fingerprint: str, row=Depends(visible_file)):
     """
     TOC sidecar written at conversion time: a flat list of
-    [level, title, page] (1-indexed, document order) extracted from the
-    embedded outline, or synthesized from large-font headings when the
-    PDF ships no outline (scans / exports). The reader treats this as
-    a navigation fallback — the PDF bytes are never rewritten, so the
-    fingerprint stays stable.
+    [level, title, page] (1-indexed, document order). Sources, in order:
+    the PDF's embedded outline, the book's own printed Brief Contents
+    (with pages resolved to PDF pages), then a typographic fallback for
+    documents with neither. The reader treats this as a navigation
+    fallback — the PDF bytes are never rewritten, so the fingerprint
+    stays stable.
 
     Returns an empty list when the file has not been converted yet or
     no headings were found, rather than 404, so the client can silently

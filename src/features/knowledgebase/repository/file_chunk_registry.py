@@ -344,3 +344,13 @@ class FileChunkRegisterInator:
         conn.close()
 
         return [dict(zip(columns, row)) for row in rows]
+
+    def delete_by_fingerprint(self, file_fingerprint: str) -> int:
+        """Remove every chunk row for a file. Used by full cleanup/reprocess."""
+        conn = sqlite3.connect(self.db_path)
+        cur = conn.cursor()
+        cur.execute("DELETE FROM chunks WHERE file_fingerprint = ?", (file_fingerprint,))
+        deleted = cur.rowcount
+        conn.commit()
+        conn.close()
+        return deleted

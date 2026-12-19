@@ -16,6 +16,11 @@ from fastapi import (
 
 from features.prompts.rose import RosePrompts
 from features.analysis.repository.archive import AnalysisArchiveInator, list_archived_note_ids
+from features.analysis.service.chunk_analyser import hydrate_context_refs
+from features.knowledgebase.repository.file_chunk_registry import (
+    FileChunkRegisterInator,
+)
+from features.knowledgebase.repository.file_registry import FileRegisterInator
 from features.filesystem.paths import CerebrumPaths
 from features.notes.repository.note_chunk_registry import NoteChunkRegisterInator
 from features.analysis.models.analysis import AnalysisResponse, CacheStatusResponse
@@ -215,17 +220,66 @@ def invalidate_analysis_cache(bubble_id: str, filename: str):
 # ============================================================================
 # CACHE MANAGEMENT
 # ============================================================================
-def _collect_page_analyses(bubble_id: str, note_id: str) -> dict | None:
+def _optional_user_id(
+    request: Request, x_user_id: str | None = Header(default=None)
+) -> str | None:
+    """Identity if the caller supplied a valid one, else None.
+
+    This endpoint predates auth and must keep serving analysis to anonymous
+    local callers. It is only the newly-added per-user `suggested_readings`
+    that requires an owner match; that's withheld when identity is absent.
+    """
+    user_id = getattr(request.state, "user_id", None) or x_user_id
+    if not user_id:
+        return None
+    repo = request.app.state.note_registry
+    return user_id if repo.get_user(user_id) else None
+
+
+def _visible_context_refs(
+    refs: list | None, user_id: str | None, org_ids: list[str] | None
+) -> list[dict]:
+    """Drop persisted refs the caller can no longer read.
+
+    Retrieval is filtered when analysis runs, but refs are durable: a grant can
+    be revoked afterwards, or a row can predate the filter. Anonymous local
+    callers keep the legacy unfiltered behaviour (ADR-0001: local daemon is a
+    trusted principal). Note-origin refs have no file fingerprint and are not
+    produced by analysis, so they are not surfaced here.
+    """
+    clean = [dict(r) for r in (refs or []) if isinstance(r, dict)]
+    if not clean or user_id is None:
+        return clean
+    fingerprints = [r["file_fingerprint"] for r in clean if r.get("file_fingerprint")]
+    if not fingerprints:
+        return []
+    visible = set(
+        FileRegisterInator().filter_visible(fingerprints, user_id, org_ids or [])
+    )
+    return [
+        r for r in clean if r.get("file_fingerprint") in visible
+    ]
+
+
+def _collect_page_analyses(
+    bubble_id: str,
+    note_id: str,
+    *,
+    user_id: str | None = None,
+    org_ids: list[str] | None = None,
+) -> dict | None:
     """Read the CANONICAL per-page analysis (pages/<page_id>/analysis.json) +
     the note overview (manifest.json) and shape it for the client:
 
-        {"chunks": [ {chunk_id, chunk_index, page_id,
+        {"chunks": [ {chunk_id, chunk_index, page_id, context_refs: [...],
                       chunk_diagnostics: [{chunk_id, chunk_excerpt, findings}]} ],
          "overview": {...}, "content_version": <v>, "cached_at": <iso>}
 
-    Each stored chunk becomes one "outer" record with a single diagnostic group,
-    matching the shape the client's flattener expects. `_attach_block_refs` then
-    stamps source_block_ids. Returns None if the note doesn't exist."""
+    CROSS-REPO CONTRACT: `context_refs` is canonical at `chunks[].context_refs`,
+    never nested under `chunk_diagnostics[0]`. Each stored chunk becomes one
+    "outer" record with a single diagnostic group, matching the client's
+    flattener. `_attach_block_refs` stamps source_block_ids. Returns None if the
+    note doesn't exist."""
     notes_dir = CerebrumPaths().note_root_dir(bubble_id)
     filename = f"{note_id}.json"
     if not _note_exists(notes_dir, filename):
@@ -237,6 +291,7 @@ def _collect_page_analyses(bubble_id: str, note_id: str) -> dict | None:
     chunks: list[dict] = []
     content_version = None
     cached_at = None
+    chunk_registry = FileChunkRegisterInator()
     for pid, _idx in order:
         page_analysis = read_page_analysis(notes_dir, filename, pid)
         if not page_analysis:
@@ -244,17 +299,23 @@ def _collect_page_analyses(bubble_id: str, note_id: str) -> dict | None:
         content_version = page_analysis.get("content_version", content_version)
         cached_at = page_analysis.get("cached_at", cached_at)
         for ch in page_analysis.get("chunks", []):
+            refs = hydrate_context_refs(
+                [dict(r) for r in (ch.get("context_refs") or []) if isinstance(r, dict)],
+                chunk_registry,
+            )
+            refs = _visible_context_refs(refs, user_id, org_ids)
             chunks.append(
                 {
                     "chunk_id": ch.get("chunk_id"),
                     "chunk_index": ch.get("chunk_index"),
                     "page_id": pid,
+                    # Canonical provenance location (CROSS-REPO CONTRACT).
+                    "context_refs": refs,
                     "chunk_diagnostics": [
                         {
                             "chunk_id": ch.get("chunk_id"),
                             "chunk_excerpt": ch.get("chunk_excerpt", ""),
                             "findings": ch.get("findings", []),
-                            "context_refs": ch.get("context_refs", []),
                         }
                     ],
                 }
@@ -271,9 +332,22 @@ def _collect_page_analyses(bubble_id: str, note_id: str) -> dict | None:
 
 @router_analysis.get("/fetch/analysis")
 def get_cached_note_analysis(
-    bubble_id: str, note_id: str, version: float
+    bubble_id: str,
+    note_id: str,
+    version: float,
+    request: Request,
+    user_id: str | None = Depends(_optional_user_id),
 ) -> list[dict] | None:
-    data = _collect_page_analyses(bubble_id, note_id)
+    data = _collect_page_analyses(
+        bubble_id,
+        note_id,
+        user_id=user_id,
+        org_ids=(
+            request.app.state.note_registry.get_user_org_ids(user_id)
+            if user_id
+            else []
+        ),
+    )
     if data is None or not data["chunks"]:
         return None
     if version is not None and data["content_version"] != version:
@@ -319,22 +393,6 @@ def _attach_block_refs(note_id: str, chunks: list | None) -> None:
             continue
 
 
-def _optional_user_id(
-    request: Request, x_user_id: str | None = Header(default=None)
-) -> str | None:
-    """Identity if the caller supplied a valid one, else None.
-
-    This endpoint predates auth and must keep serving analysis to anonymous
-    local callers. It is only the newly-added per-user `suggested_readings`
-    that requires an owner match; that's withheld when identity is absent.
-    """
-    user_id = getattr(request.state, "user_id", None) or x_user_id
-    if not user_id:
-        return None
-    repo = request.app.state.note_registry
-    return user_id if repo.get_user(user_id) else None
-
-
 @router_analysis.get("/fetch/analysis/full")
 def get_full_cached_analysis(
     bubble_id: str,
@@ -354,7 +412,16 @@ def get_full_cached_analysis(
     rollup reads this instead of re-deriving readings from
     `note_overview.suggested_sources`, so display and resolution can't drift.
     """
-    data = _collect_page_analyses(bubble_id, note_id)
+    data = _collect_page_analyses(
+        bubble_id,
+        note_id,
+        user_id=user_id,
+        org_ids=(
+            request.app.state.note_registry.get_user_org_ids(user_id)
+            if user_id
+            else []
+        ),
+    )
     if data is None or not data["chunks"]:
         return None
 
